@@ -37,6 +37,7 @@ public class JLineSelectionPrompt implements SelectionPrompt {
         var terminal = reader.getTerminal();
         var input = new BindingReader(terminal.reader());
         var keys = new KeyMap<Key>();
+        // Accept terminal arrow sequences and k/j as keyboard fallbacks.
         keys.bind(Key.UP, KeyMap.key(terminal, key_up), "\033[A", "k");
         keys.bind(Key.DOWN, KeyMap.key(terminal, key_down), "\033[B", "j");
         keys.bind(Key.ACCEPT, "\r", "\n");
@@ -56,7 +57,7 @@ public class JLineSelectionPrompt implements SelectionPrompt {
                 int first = Math.max(0, selected - visible + 1);
                 int width = Math.max(1, display.getColumns() - 1);
                 var lines = new ArrayList<AttributedString>();
-                lines.add(new AttributedString("Use arrow keys to select and Enter to confirm.").columnSubSequence(0, width));
+                lines.add(new AttributedString("Move with arrows or k/j. Enter confirms. Ctrl+C cancels.").columnSubSequence(0, width));
                 for (int i = first; i < Math.min(entries.size(), first + visible); i++) {
                     String text = label.apply(entries.get(i)).replaceAll("\\p{Cntrl}", " ");
                     var style = i == selected ? AttributedStyle.DEFAULT.inverse() : AttributedStyle.DEFAULT;
