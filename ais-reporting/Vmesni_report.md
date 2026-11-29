@@ -39,11 +39,13 @@ Prvi korak bo deterministična razdelitev Markdowna po naslovih in hierarhiji; p
 
 Predelane specifikacije bomo preslikali v vozlišča grafa arhitekture. Uporabniško določeni [vzorci](../docs/features/Pattern.md) bodo opisovali obvezne, prepovedane in pogojne lastnosti ter povezave vozlišč. Manjkajoča obvezna informacija bo sprožila vprašanje uporabniku. Vozlišča bodo povezovala zahteve z implementacijo; cilj je struktura, ki je natančnejša od Markdowna, vendar še ni psevdokoda.
 
-Za vzorec bo mogoče priložiti [primer kode](../docs/features/CodePattern.md) za izbrani jezik in ogrodje. Kodirni agent bo na tej podlagi implementiral omejeno nalogo, zagnal gradnjo in teste ter oddal spremembo in rezultate. Človek bo potrdil zahteve in sprejel kodo. Agent bo imel dostop do dovoljenih datotek in ukazov brez razkritih skrivnosti; sprejemnih testov in zahtev ne bo smel spreminjati.
+Za vzorec bo mogoče priložiti [primer kode](../docs/features/CodePattern.md) za izbrani jezik in ogrodje. Kodirni agent bo na tej podlagi implementiral omejeno nalogo, zagnal gradnjo in teste ter oddal spremembo in rezultate. Človek bo potrdil zahteve in sprejel kodo. Agent za pripravo konteksta bo smel brati specifikacije in predlagati povezave; kodirni agent pa v ločeni delovni kopiji brati in urejati dovoljeno kodo, pregledovati razlike z Gitom ter zaganjati gradnjo in teste. Dostopa do razkritih skrivnosti in spreminjanja sprejemnih testov ali zahtev ne bo imel.
 
 ### Tehnologije
 
 Aplikacija uporablja Java 21, Maven in Quarkus/CDI. CLI temelji na Picocli in JLine, lokalna hramba pa na datotečnem sistemu in ArcadeDB. Modul `api-cli` izpostavlja ukaze, `core` vsebuje modele in poslovna pravila, `integration-local-storage` pa izvaja shranjevanje. Razdelitev opisuje [zasnova modulov](../docs/MavenModules.md).
+
+Quarkus/CDI izberemo za sestavljanje storitev z injiciranjem, Picocli/JLine za ukaze in interaktivne vnose, ArcadeDB za graf povezav ter datoteke za besedilno vsebino. Git/JGit bo omogočal pregled zgodovine, LangChain4j povezavo agentnih korakov z Javo, Tika pa zaznavanje tipov dokumentov.
 
 Za agentne korake načrtujemo LangChain4j ali primerljivo knjižnico, za zgodovino uvoženih specifikacij Git/JGit, za zaznavanje tipov dokumentov pa Apache Tika Core. Te povezave še niso vključene v oddajno različico. Spodnji diagram prikazuje ciljni potek, pri katerem so uvoz, graf in agentni koraki še načrtovani:
 
@@ -74,6 +76,8 @@ Prva različica bo podpirala lokalne datoteke Markdown in navadno besedilo UTF-8
 
 Širša zasnova iz predstavitve vključuje PDF/DOCX, zunanje agente prek MCP ter poizvedovanje po povezani dokumentaciji. Te možnosti, spletni vmesnik in oblačna namestitev ostajajo poznejše razširitve. Poslovne prioritete, spremembe zahtev, sprejem kode in produkcijsko namestitev bo potrjeval človek.
 
+Avtomatizirali bomo omejeni del razvojnega cikla: vhod bodo potrjene specifikacije in naloga, izhod pa sprememba kode s kontekstom in rezultati testov. Lokalna hramba in evalvacijski klici LLM bodo resnični; Personal Task List bo namensko testno gradivo, simulacije pa bodo namenjene le izoliranim testom integracij.
+
 Preverili bomo, ali pripravljeni kontekst omogoča primerljivo pravilnost implementacije ob manjši skupni porabi žetonov in ali prihranek odtehta pripravo konteksta. Prva evalvacija bo uporabila demonstracijsko specifikacijo; preverjanje na dokumentaciji drugih projektov bo zahtevalo dovoljenja za uporabo in upoštevanje NDA-jev.
 
 ## 6. Primer razvojne naloge
@@ -90,7 +94,9 @@ Preverili bomo, ali pripravljeni kontekst omogoča primerljivo pravilnost implem
 
 Novo opravilo ima `completed=false` in čas `createdAt`; seznam ohrani vrstni red ustvarjanja. Kontekst mora zato povezati TASK 01 z modelom Task, pravili prikaza iz TASK 02 in postavitvijo vmesnika. Če je hramba že del začetne različice, vključi še ustrezna pravila TASK 06. Vsako pravilo spremlja sklic na izvorno različico.
 
-Predlagana izvedba uporablja HTML/CSS in module JavaScript za obrazec, storitev, prikaz in hrambo. Tehnične odločitve ločimo od poslovnih zahtev; vedenje ob nedostopnem `localStorage` mora še potrditi človek. Sprejemne teste bo človek pripravil pred implementacijo, predvidoma s Playwrightom. Demonstracijska aplikacija še ni izdelana.
+Predlagana izvedba uporablja HTML/CSS in module JavaScript po vzorcu ločitve vmesnika, storitve in repozitorija: `TaskForm` zajame vnos, `TaskService` validira in ustvari model, `TaskList` izriše rezultat, `TaskRepository` pa dostopa do `localStorage`. Vmesnik kliče storitev, ta pa repozitorij. Predvideni so `crypto.randomUUID()` za identiteto, ISO 8601 za čas in `textContent` za varen izpis. Vedenje ob nedostopni hrambi mora pred implementacijo potrditi človek.
+
+Pred implementacijo se na podlagi potrjenih zahtev pripravijo neodvisni testi Playwright. Agent za pripravo konteksta nato poveže zahteve; kodirni agent izdela model in storitev, zatem poveže obrazec, prikaz in obstoječo hrambo ter zažene teste. Napake popravlja po rezultatih testov v omejitvah iz poglavja 7. Sprejem zahteva vse uspešne obvezne teste in človeški pregled pokritosti zahtev ter obsega sprememb. Nejasna zahteva ali neuspeh po dovoljenih popravkih pomeni predajo človeku. Demonstracijska aplikacija še ni izdelana.
 
 ## 7. Načrt evalvacije
 
@@ -123,3 +129,5 @@ Rezultate bomo prikazali po nalogah z medianami in razponi. Kratka, urejena spec
 | Večmodulna aplikacija, CLI in lokalna hramba | Implementirani ukazi za [uporabnike](../docs/api/cli/User.md), [delovne prostore](../docs/api/cli/Workspace.md), [seje](../docs/api/cli/Session.md) in [skrivnosti](../docs/features/Secret.md). CLI za seje še nima izbire z `--workspace` ali `session stop --global`. |
 | Uvoz, zgodovina in `SpecNode` | Načrtovano; C1–C4 še niso doseženi. |
 | Kontekst, agenti in evalvacija | Načrtovano; C5–C6 še nista dosežena. Primerjalnih rezultatov še ni. |
+
+Implementirani deli zagotavljajo podporni temelj za identiteto uporabnika, dostop in lokalno hrambo; še ne pomenijo doseganja ciljev C1–C6. Sledijo uvoz in razčlenjevanje s testi C1–C4, izvoz konteksta ter primerjava C5–C6.
