@@ -12,6 +12,8 @@ public interface SessionCliResolver {
 
     UUID userId(String name, boolean keepCurrent);
 
+    UUID workspaceId(String name, UUID userId, SessionSlot slot);
+
     void requireInteractive(SessionCliException.Code code);
 
     String chooseNamedSession();
@@ -20,5 +22,5 @@ public interface SessionCliResolver {
 
     void validateWorkspaceOption(String name);
 
-    void promptToKeepWorkspace();
+    String promptWorkspaceName();
 }

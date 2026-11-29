@@ -50,6 +50,6 @@ public class SpecSourceDescribeProviderCliAction implements SpecSourceCliAction 
         if (providerTypes.isEmpty()) {
             throw new SpecSourceCliException(SpecSourceCliException.Code.NO_PROVIDERS);
         }
-        return selection.select(providerTypes, Function.identity());
+        return selection.select("Select a source provider type:", providerTypes, Function.identity());
     }
 }

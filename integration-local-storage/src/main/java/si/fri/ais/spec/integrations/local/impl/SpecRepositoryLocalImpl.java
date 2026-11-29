@@ -201,6 +201,7 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     storeStage(stage, null);
   }
 
+  // TODO: Reconcile the Git index and working file when a metadata-only stage supersedes staged content.
   /** Stores the candidate and its optional replacement publication. */
   private void storeStage(SpecProcessingStage stage, InputStream content) {
     try (SpecLockRegistry.Scope specLock = stageLocks.acquire(stage.getId(), lock -> lock)) {
@@ -410,6 +411,8 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     return entry;
   }
 
+  // TODO: Coordinate stage selection with concurrent staging so every candidate is validated before publication.
+  // TODO: Distinguish a fresh empty sync, which needs a commit, from a retry of an already published sync.
   /** {@inheritDoc} */
   @Override
   public void commitSnapshot(UUID sourceId) {
@@ -470,6 +473,7 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     }
   }
 
+  // TODO: Keep the published head unchanged if promotion fails and reuse the prepared commit on retry.
   /** Commits Git first, then promotes every stage in the database transaction. */
   private void publish(Git git, UUID sourceId, List<Document> stages) throws IOException {
     ObjectId parent = git.getRepository().resolve(Constants.HEAD);

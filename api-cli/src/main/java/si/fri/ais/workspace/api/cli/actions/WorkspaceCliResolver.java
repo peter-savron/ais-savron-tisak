@@ -84,7 +84,7 @@ public class WorkspaceCliResolver {
         if (candidates.isEmpty()) {
             throw new WorkspaceCliException(NO_WORKSPACES);
         }
-        return selection.select(candidates, Workspace::getName);
+        return selection.select("Select a workspace:", candidates, Workspace::getName);
     }
 
     boolean interactive(boolean disabled) {

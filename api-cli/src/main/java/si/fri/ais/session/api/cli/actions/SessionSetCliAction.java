@@ -33,12 +33,10 @@ public class SessionSetCliAction implements SessionCliAction {
     @Override
     public void run() {
         var slot = resolver.slot(selector != null && selector.global, selector == null ? null : selector.name);
-        resolver.validateWorkspaceOption(workspace);
-        var userId = resolver.userId(user, true);
-        if (user == null) {
-            resolver.promptToKeepWorkspace();
-        }
-        sessions.set(SessionSet.builder().slot(slot).userId(userId).build());
+        var userId = user == null && workspace != null ? null : resolver.userId(user, true);
+        var workspaceName = workspace == null && user == null ? resolver.promptWorkspaceName() : workspace;
+        sessions.set(SessionSet.builder().slot(slot).userId(userId)
+                .workspaceId(resolver.workspaceId(workspaceName, userId, slot)).build());
         spec.commandLine().getOut().printf("Updated %s.%n", SessionCliPrinter.label(slot));
     }
 

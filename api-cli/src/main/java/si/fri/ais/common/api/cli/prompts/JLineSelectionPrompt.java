@@ -29,7 +29,7 @@ public class JLineSelectionPrompt implements SelectionPrompt {
     }
 
     @Override
-    public <T> T select(List<T> options, Function<T, String> label) {
+    public <T> T select(String description, List<T> options, Function<T, String> label) {
         if (options.isEmpty()) {
             throw new IllegalArgumentException("At least one selection option is required.");
         }
@@ -53,10 +53,11 @@ public class JLineSelectionPrompt implements SelectionPrompt {
             int selected = 0;
             while (true) {
                 display.resize(terminal);
-                int visible = Math.max(1, display.getRows() - 2);
+                int visible = Math.max(1, display.getRows() - 3);
                 int first = Math.max(0, selected - visible + 1);
                 int width = Math.max(1, display.getColumns() - 1);
                 var lines = new ArrayList<AttributedString>();
+                lines.add(new AttributedString(description).columnSubSequence(0, width));
                 lines.add(new AttributedString("Move with arrows or k/j. Enter confirms. Ctrl+C cancels.").columnSubSequence(0, width));
                 for (int i = first; i < Math.min(entries.size(), first + visible); i++) {
                     String text = label.apply(entries.get(i)).replaceAll("\\p{Cntrl}", " ");

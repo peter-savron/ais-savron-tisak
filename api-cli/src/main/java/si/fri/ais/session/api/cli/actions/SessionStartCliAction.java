@@ -32,8 +32,9 @@ public class SessionStartCliAction implements SessionCliAction {
     @Override
     public void run() {
         var slot = resolver.slot(selector != null && selector.global, selector == null ? null : selector.name);
-        resolver.validateWorkspaceOption(workspace);
-        sessions.start(SessionStart.builder().slot(slot).userId(resolver.userId(user, false)).build());
+        var userId = resolver.userId(user, false);
+        sessions.start(SessionStart.builder().slot(slot).userId(userId)
+                .workspaceId(resolver.workspaceId(workspace, userId, slot)).build());
         spec.commandLine().getOut().printf("Started %s.%n", SessionCliPrinter.label(slot));
     }
 

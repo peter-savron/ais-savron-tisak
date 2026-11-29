@@ -87,7 +87,7 @@ public class SpecSourceCliResolver {
         if (candidates.isEmpty()) {
             throw new SpecSourceCliException(NO_WORKSPACES);
         }
-        return selection.select(candidates, Workspace::getName);
+        return selection.select("Select a workspace for specification sources:", candidates, Workspace::getName);
     }
 
     private Optional<Session> defaults() {
@@ -123,7 +123,7 @@ public class SpecSourceCliResolver {
         if (candidates.isEmpty()) {
             throw new SpecSourceCliException(scope.empty);
         }
-        return selection.select(candidates, SpecSource::getName);
+        return selection.select("Select a specification source:", candidates, SpecSource::getName);
     }
 
     void requireWritable(SpecSource source, boolean deleting) {
@@ -207,7 +207,8 @@ public class SpecSourceCliResolver {
 
     SpecSourceUpdate editSubfolder(SpecSourceContext context, SpecSource source, String root) {
         reader.printAbove("Current subfolder: " + (source.getPartition() == null ? "(unset)" : source.getPartition()));
-        SubfolderChoice choice = selection.select(List.of(SubfolderChoice.values()), SubfolderChoice::label);
+        SubfolderChoice choice = selection.select("Choose how to update the source subfolder:",
+                List.of(SubfolderChoice.values()), SubfolderChoice::label);
         return SpecSourceUpdate.builder()
                 .context(context)
                 .root(root)
