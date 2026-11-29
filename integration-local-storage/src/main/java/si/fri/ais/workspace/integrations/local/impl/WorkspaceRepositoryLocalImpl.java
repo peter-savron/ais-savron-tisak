@@ -16,7 +16,6 @@ import si.fri.ais.workspace.integrations.local.mappers.WorkspaceDocumentMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.DirectoryNotEmptyException;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -75,17 +74,9 @@ public class WorkspaceRepositoryLocalImpl implements WorkspaceRepository {
         operationLock.lock();
         try {
             Path directory = workspaceDirectory(workspace);
-            boolean parentCreated = false;
             boolean directoryCreated = false;
             try {
-                try {
-                    Files.createDirectory(directory.getParent());
-                    parentCreated = true;
-                } catch (FileAlreadyExistsException existing) {
-                    if (!Files.isDirectory(directory.getParent(), NOFOLLOW_LINKS)) {
-                        throw existing;
-                    }
-                }
+                Files.createDirectories(directory.getParent());
                 Files.createDirectory(directory);
                 directoryCreated = true;
                 database.transaction(() -> {
@@ -96,9 +87,6 @@ public class WorkspaceRepositoryLocalImpl implements WorkspaceRepository {
             } catch (IOException | RuntimeException failure) {
                 if (directoryCreated) {
                     cleanUpDirectory(directory, failure);
-                }
-                if (parentCreated) {
-                    cleanUpDirectory(directory.getParent(), failure);
                 }
                 if (failure instanceof IOException ioFailure) {
                     throw new UncheckedIOException("Could not create workspace directory", ioFailure);
@@ -157,10 +145,8 @@ public class WorkspaceRepositoryLocalImpl implements WorkspaceRepository {
     }
 
     private Path workspaceDirectory(Workspace workspace) {
-        Path owner = storageConfig.dataPath().resolve(workspace.getOwnerId().toString());
-        Path parent = owner.resolve("workspaces");
-        Path directory = parent.resolve(workspace.getId().toString());
-        if (Files.isSymbolicLink(owner) || Files.isSymbolicLink(parent) || Files.isSymbolicLink(directory)) {
+        Path directory = storageConfig.dataPath().resolve(workspace.getId().toString());
+        if (Files.isSymbolicLink(directory)) {
             throw new IllegalStateException("Workspace storage paths cannot be symbolic links");
         }
         return directory;

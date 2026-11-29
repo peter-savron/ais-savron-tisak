@@ -18,6 +18,9 @@ public class FileTypeDeterminerTikaImpl implements FileProcessor.FileTypeDetermi
     Metadata metadata = new Metadata();
     try (TikaInputStream input = TikaInputStream.get(file, metadata)) {
       return mimeTypes.detect(input, metadata, new ParseContext()).getBaseType().toString();
+      // Second option
+      // MediaType.TEXT_PLAIN.equals(baseType)
+      //                || registry.isSpecializationOf(baseType, MediaType.TEXT_PLAIN);
     }
   }
 }

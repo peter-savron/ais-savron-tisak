@@ -10,6 +10,8 @@ Paths are relative to the data and cache roots resolved by `StorageConfig`.
 | --- | --- | --- |
 | Data | `.arcadedb/` | Embedded ArcadeDB, including user records, [session records](../arcadedb/Session.md), and schema changelog history. |
 | Data | `<user-id>/` | Per-user directory named by UUID. |
+| Data | `<workspace-uuid>/` | Workspace directory, separate from per-user directories. |
+| Data | `<workspace-uuid>/specs/<spec-source-uuid>/` | [Spec source Git working tree](../filesystem/RawSpec.md). |
 | Cache | `.user-keys/<username>` | User key files managed by the filesystem key repository. |
 
 The workspace storage design covers [ArcadeDB metadata](../arcadedb/Workspace.md) and [filesystem contents](../filesystem/Workspace.md).

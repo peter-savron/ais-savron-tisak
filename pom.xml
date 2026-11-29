@@ -21,6 +21,7 @@
         <bcprov.version>1.87</bcprov.version>
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
         <tika.version>4.2.0</tika.version>
+        <jgit.version>7.8.1.202611041320-r</jgit.version>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -47,6 +48,11 @@
                 <groupId>com.arcadedb</groupId>
                 <artifactId>arcadedb-engine</artifactId>
                 <version>${arcadedb.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jgit</groupId>
+                <artifactId>org.eclipse.jgit</artifactId>
+                <version>${jgit.version}</version>
             </dependency>
 
             <dependency>
