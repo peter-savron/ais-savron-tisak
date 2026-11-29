@@ -29,15 +29,15 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.jbosslog.JBossLog;
 import org.eclipse.jgit.api.Git;
-import org.eclipse.jgit.diff.DiffAlgorithm;
-import org.eclipse.jgit.diff.Edit;
+import org.eclipse.jgit.api.Status;
+import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.diff.RawText;
-import org.eclipse.jgit.diff.RawTextComparator;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheEditor;
 import org.eclipse.jgit.dircache.DirCacheEntry;
@@ -80,7 +80,6 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
   private static final long INDEX_LOCK_RETRY_NANOS = 10_000_000L;
 
   private static final String SNAPSHOT_MESSAGE = "Publish Spec snapshot";
-  private static final String DELETION_MESSAGE = "Remove Spec publication";
   private static final String DEFAULT_EXTENSION = ".txt";
   private static final PersonIdent SNAPSHOT_AUTHOR = new PersonIdent("Bistra", "bistra@localhost");
 
@@ -206,15 +205,16 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
   private void storeStage(SpecProcessingStage stage, InputStream content) {
     try (SpecLockRegistry.Scope specLock = stageLocks.acquire(stage.getId(), lock -> lock)) {
       queries.requireSyncing(stage.getSourceId());
-      if (content == null && !stage.isDeleted()) {
+      boolean deleting = stage.isDeleted();
+      if (!deleting && content == null) {
         saveStage(stage);
         return;
       }
       try (Git git = openSourceGit(queries.workspaceId(stage.getSourceId()), stage.getSourceId())) {
-        if (content == null) {
+        if (deleting) {
           saveIndexedStage(git, stage, null);
         } else {
-          replaceStagedFile(git, stage, content, managedFile(git, managedName(stage)));
+          writeAndStageFile(git, stage, content, managedFile(git, managedName(stage)));
         }
       }
     } catch (IOException failure) {
@@ -247,34 +247,45 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
   }
 
   /** Writes the Spec directly and restores its previous Git content if staging fails. */
-  private void replaceStagedFile(
+  private void writeAndStageFile(
       Git git, SpecProcessingStage stage, InputStream content, Path destination)
       throws IOException {
     String fileName = destination.getFileName().toString();
-    ObjectId previous = null;
-    if (!Files.notExists(destination, NOFOLLOW_LINKS)) {
-      if (!Files.isRegularFile(destination, NOFOLLOW_LINKS)) {
-        throw new IOException("Invalid Spec file: " + destination);
-      }
-      DirCacheEntry existing = git.getRepository().readDirCache().getEntry(fileName);
-      previous = existing == null ? writeBlob(git, destination) : existing.getObjectId();
-    }
+    ObjectId rollbackBlob = captureRollbackBlob(git, destination);
 
     try {
       writeSpecFile(destination, content);
-      saveIndexedStage(git, stage, indexEntry(fileName, writeBlob(git, destination)));
+      ObjectId blob = storeFileAsGitBlob(git, destination);
+      saveIndexedStage(git, stage, indexEntry(fileName, blob));
     } catch (IOException | RuntimeException failure) {
       try {
-        if (previous == null) {
+        if (rollbackBlob == null) {
           Files.deleteIfExists(destination);
         } else {
-          writeGitFile(git, previous, destination);
+          writeGitFile(git, rollbackBlob, destination);
         }
       } catch (IOException restoreFailure) {
         failure.addSuppressed(restoreFailure);
       }
       throw failure;
     }
+  }
+
+  /** Returns the blob to restore if this write fails, or null if the file is new. */
+  private ObjectId captureRollbackBlob(Git git, Path destination) throws IOException {
+    if (Files.notExists(destination, NOFOLLOW_LINKS)) {
+      return null;
+    }
+    if (!Files.isRegularFile(destination, NOFOLLOW_LINKS)) {
+      throw new IOException("Invalid Spec file: " + destination);
+    }
+    DirCacheEntry indexed =
+        git.getRepository().readDirCache().getEntry(destination.getFileName().toString());
+    if (indexed != null) {
+      return indexed.getObjectId();
+    }
+    // Preserve an existing unindexed file for rollback without staging it.
+    return storeFileAsGitBlob(git, destination);
   }
 
   /** Replaces the file contents without closing the caller's input stream. */
@@ -297,8 +308,8 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     }
   }
 
-  /** Writes a managed working-tree file to the Git object database. */
-  private ObjectId writeBlob(Git git, Path file) throws IOException {
+  /** Stores the file bytes as a Git blob. The caller decides whether to stage it. */
+  private ObjectId storeFileAsGitBlob(Git git, Path file) throws IOException {
     try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, NOFOLLOW_LINKS);
         ObjectInserter inserter = git.getRepository().newObjectInserter()) {
       ObjectId blob =
@@ -314,8 +325,9 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     DirCacheEntry previous = replaceIndexEntry(git, stage.getId(), replacement);
     Path removed = null;
     try {
-      if (previous != null && (replacement == null
-          || !previous.getPathString().equals(replacement.getPathString()))) {
+      if (previous != null
+          && (replacement == null
+              || !previous.getPathString().equals(replacement.getPathString()))) {
         Path oldFile = managedFile(git, previous.getPathString());
         if (Files.deleteIfExists(oldFile)) {
           removed = oldFile;
@@ -348,20 +360,24 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
       int match = index.findEntry(prefix);
       int offset = match < 0 ? -match - 1 : match;
       DirCacheEntry candidate = offset < index.getEntryCount() ? index.getEntry(offset) : null;
-      DirCacheEntry previous = candidate != null && candidate.getPathString().startsWith(prefix)
-          ? new DirCacheEntry(candidate) : null;
+      DirCacheEntry previous =
+          candidate != null && candidate.getPathString().startsWith(prefix)
+              ? new DirCacheEntry(candidate)
+              : null;
       DirCacheEditor editor = index.editor();
-      if (previous != null && (replacement == null
-          || !previous.getPathString().equals(replacement.getPathString()))) {
+      if (previous != null
+          && (replacement == null
+              || !previous.getPathString().equals(replacement.getPathString()))) {
         editor.add(new DirCacheEditor.DeletePath(previous.getPathString()));
       }
       if (replacement != null) {
-        editor.add(new DirCacheEditor.PathEdit(replacement) {
-          @Override
-          public void apply(DirCacheEntry entry) {
-            entry.copyMetaData(replacement);
-          }
-        });
+        editor.add(
+            new DirCacheEditor.PathEdit(replacement) {
+              @Override
+              public void apply(DirCacheEntry entry) {
+                entry.copyMetaData(replacement);
+              }
+            });
       }
       if (!editor.commit()) {
         throw new IOException("Could not update the Git index for Spec " + id);
@@ -426,6 +442,9 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
             },
             false,
             1);
+        if (!stageIds.isEmpty()) {
+          warnIfGitDirty(git, sourceId);
+        }
       } finally {
         specLocks.reversed().forEach(SpecLockRegistry.Scope::close);
       }
@@ -434,6 +453,20 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
           SpecSourceException.Code.SNAPSHOT_COMMIT_FAILED,
           "Could not commit snapshot for " + sourceId,
           failure);
+    }
+  }
+
+  /** Reports changes left after a snapshot without modifying the working tree or index. */
+  private void warnIfGitDirty(Git git, UUID sourceId) {
+    try {
+      Status status = git.status().call();
+      if (!status.isClean()) {
+        Set<String> paths = new TreeSet<>(status.getUncommittedChanges());
+        paths.addAll(status.getUntracked());
+        log.warnf("Git changes remain after committing Spec source %s: %s", sourceId, paths);
+      }
+    } catch (GitAPIException | RuntimeException failure) {
+      log.warnf(failure, "Could not check Git status after committing Spec source %s", sourceId);
     }
   }
 
@@ -732,38 +765,6 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
                 git.getRepository(), relativePath, revisions.parseCommit(commitId).getTree())) {
       return entry == null ? Optional.empty() : Optional.of(entry.getObjectId(0));
     }
-  }
-
-  /** Compares two committed UTF-8 files. An absent path on either side represents an empty file. */
-  private SpecContentDiff diffFile(
-      Git git, ObjectId beforeCommit, String beforePath, ObjectId afterCommit, String afterPath)
-      throws IOException {
-    RawText before = readText(git, beforeCommit, beforePath);
-    RawText after = readText(git, afterCommit, afterPath);
-    List<SpecContentDiff.LineEdit> lineEdits = new ArrayList<>();
-    for (Edit edit :
-        DiffAlgorithm.getAlgorithm(DiffAlgorithm.SupportedAlgorithm.HISTOGRAM)
-            .diff(RawTextComparator.DEFAULT, before, after)) {
-      int beforeIndex = edit.getBeginA();
-      int afterIndex = edit.getBeginB();
-      while (beforeIndex < edit.getEndA() || afterIndex < edit.getEndB()) {
-        SpecContentDiff.Line beforeLine =
-            beforeIndex < edit.getEndA() ? line(before, beforeIndex++) : null;
-        SpecContentDiff.Line afterLine =
-            afterIndex < edit.getEndB() ? line(after, afterIndex++) : null;
-        if (beforeLine == null
-            || afterLine == null
-            || !beforeLine.text().equals(afterLine.text())) {
-          lineEdits.add(
-              SpecContentDiff.LineEdit.builder().before(beforeLine).after(afterLine).build());
-        }
-      }
-    }
-    return SpecContentDiff.builder()
-        .beforeLineCount(before.size())
-        .afterLineCount(after.size())
-        .edits(lineEdits)
-        .build();
   }
 
   /** Reads one committed blob as line-oriented text for diff computation. */

@@ -50,6 +50,7 @@ public class SessionCliExceptionMapper implements CliExceptionMapper {
             case SESSION_NAME_REQUIRED -> "Supply --global or --name.";
             case SESSION_TARGET_REQUIRED -> "Supply --local, --global or --name.";
             case WORKSPACE_LOOKUP_UNAVAILABLE -> "Workspace name lookup is unavailable.";
+            case INVALID_WORKSPACE_NAME -> "Workspace names must start with an ASCII letter and contain at most 64 letters, digits, underscores or hyphens.";
             case INVALID_USER_NAME -> "Enter a valid user name.";
             case USER_NOT_FOUND -> "User %s was not found.".formatted(exception.getReference());
             case SESSION_INACTIVE -> "The session is inactive.";

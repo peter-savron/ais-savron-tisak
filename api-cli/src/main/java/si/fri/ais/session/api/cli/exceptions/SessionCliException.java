@@ -13,6 +13,7 @@ public class SessionCliException extends IllegalStateException {
         SESSION_NAME_REQUIRED,
         SESSION_TARGET_REQUIRED,
         WORKSPACE_LOOKUP_UNAVAILABLE,
+        INVALID_WORKSPACE_NAME,
         INVALID_USER_NAME,
         USER_NOT_FOUND,
         SESSION_INACTIVE,

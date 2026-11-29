@@ -107,6 +107,9 @@ public class SessionCliResolverImpl implements SessionCliResolver {
     @Override
     public void validateWorkspaceOption(String name) {
         if (name != null) {
+            if (!name.matches(SessionSlot.NAME_FORMAT)) {
+                throw new SessionCliException(INVALID_WORKSPACE_NAME);
+            }
             throw new SessionCliException(WORKSPACE_LOOKUP_UNAVAILABLE);
         }
     }
