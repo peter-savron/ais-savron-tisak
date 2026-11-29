@@ -1,12 +1,18 @@
 package si.fri.ais.spec.integrations.local.mappers;
 
+import com.arcadedb.database.Document;
 import com.arcadedb.database.MutableDocument;
 import com.arcadedb.graph.MutableVertex;
+import com.arcadedb.graph.Vertex;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import si.fri.ais.spec.core.models.Spec;
 import si.fri.ais.spec.core.models.SpecDiff;
+import si.fri.ais.spec.core.models.SpecProcessingEvent;
 import si.fri.ais.spec.core.models.SpecProcessingStage;
 import si.fri.ais.spec.integrations.local.values.SpecArcadeDbValues;
 
@@ -30,6 +36,8 @@ public class SpecVertexMapper {
   /** Copies staged metadata to a mutable document. The caller saves the document. */
   public void updateStageDocument(SpecProcessingStage stage, MutableDocument document) {
     updateSnapshot(stage, document);
+    document.remove(SpecArcadeDbValues.REVISION);
+    setOrRemove(document, SpecArcadeDbValues.LAST_DIFF_ID, stage.getLastDiffId());
   }
 
   /** Copies sparse reverse metadata to a mutable vertex. The caller saves the vertex. */
@@ -37,6 +45,86 @@ public class SpecVertexMapper {
     updateMetadata(diff, vertex);
     setOrRemove(vertex, SpecArcadeDbValues.IGNORED, diff.getIgnored());
     setOrRemove(vertex, SpecArcadeDbValues.DELETED, diff.getDeleted());
+  }
+
+  /** Reads a detached committed snapshot, resolving the latest diff from its outgoing edge. */
+  public Spec readSpec(Vertex vertex, boolean potentiallyStale) {
+    return readSnapshot(vertex.toMap(false), Spec.builder())
+        .lastDiffId(linkedDiffId(vertex, SpecArcadeDbValues.LATEST_DIFF_EDGE))
+        .potentiallyStale(potentiallyStale)
+        .build();
+  }
+
+  /** Reads a detached processing candidate. Stages are documents and retain their predecessor ID. */
+  public SpecProcessingStage readStage(Document document) {
+    return readSnapshot(document.toMap(false), SpecProcessingStage.builder()).build();
+  }
+
+  /** Reconstructs the exact previous committed snapshot from a history vertex. */
+  public Spec readPreviousSnapshot(Vertex vertex) {
+    return readSnapshot(vertex.getMap(SpecArcadeDbValues.PREVIOUS_SNAPSHOT), Spec.builder())
+        .lastDiffId(linkedDiffId(vertex, SpecArcadeDbValues.PREVIOUS_DIFF_EDGE))
+        .build();
+  }
+
+  /** Returns the linked history ID for the requested outgoing edge type, when present. */
+  private UUID linkedDiffId(Vertex vertex, String edgeType) {
+    for (Vertex diff : vertex.getVertices(Vertex.DIRECTION.OUT, edgeType)) {
+      return UUID.fromString(diff.getString(SpecArcadeDbValues.ID));
+    }
+    return null;
+  }
+
+  /** Populates the snapshot fields shared by committed, historical and staged records. */
+  private <S extends Spec> Spec.SpecBuilder<S, ?> readSnapshot(
+      Map<String, Object> fields, Spec.SpecBuilder<S, ?> builder) {
+    return builder
+        .id(uuid(fields, SpecArcadeDbValues.ID))
+        .sourceId(uuid(fields, SpecArcadeDbValues.SOURCE_ID))
+        .lastDiffId(uuid(fields, SpecArcadeDbValues.LAST_DIFF_ID))
+        .revision((String) fields.get(SpecArcadeDbValues.REVISION))
+        .lastProcessingEvent(SpecProcessingEvent.valueOf(
+            (String) fields.get(SpecArcadeDbValues.LAST_PROCESSING_EVENT)))
+        .lastProcessingStatus(Spec.ProcessingStatus.valueOf(
+            (String) fields.get(SpecArcadeDbValues.LAST_PROCESSING_STATUS)))
+        .ignored(Boolean.TRUE.equals(fields.get(SpecArcadeDbValues.IGNORED)))
+        .deleted(Boolean.TRUE.equals(fields.get(SpecArcadeDbValues.DELETED)))
+        .remote(readRemote((Map<?, ?>) fields.get(SpecArcadeDbValues.REMOTE)))
+        .processed(readProcessed((Map<?, ?>) fields.get(SpecArcadeDbValues.PROCESSED)));
+  }
+
+  /** Reads a nullable UUID stored as text. */
+  private UUID uuid(Map<String, Object> fields, String name) {
+    return Optional.ofNullable((String) fields.get(name)).map(UUID::fromString).orElse(null);
+  }
+
+  /** Decodes the upstream observation. */
+  private Spec.Remote readRemote(Map<?, ?> fields) {
+    String updatedAt = (String) fields.get(UPDATED_AT);
+    return Spec.Remote.builder()
+        .externalId((String) fields.get(SpecArcadeDbValues.EXTERNAL_ID))
+        .externalHash((String) fields.get(EXTERNAL_HASH))
+        .fileName((String) fields.get(FILE_NAME))
+        .location((String) fields.get(LOCATION))
+        .updatedAt(updatedAt == null ? null : Instant.parse(updatedAt))
+        .contentHash((String) fields.get(CONTENT_HASH))
+        .inputFormat((String) fields.get(INPUT_FORMAT))
+        .metadata((String) fields.get(METADATA))
+        .build();
+  }
+
+  /** Decodes the optional last successful publication. */
+  private Spec.Processed readProcessed(Map<?, ?> fields) {
+    if (fields == null) {
+      return null;
+    }
+    return Spec.Processed.builder()
+        .contentHash((String) fields.get(CONTENT_HASH))
+        .fileName((String) fields.get(FILE_NAME))
+        .location((String) fields.get(LOCATION))
+        .format((String) fields.get(FORMAT))
+        .revision((String) fields.get(SpecArcadeDbValues.REVISION))
+        .build();
   }
 
   /** Writes the full snapshot and its indexed lookup fields. */
@@ -61,7 +149,6 @@ public class SpecVertexMapper {
     setOrRemove(document, SpecArcadeDbValues.LAST_PROCESSING_EVENT, spec.getLastProcessingEvent());
     setOrRemove(document, SpecArcadeDbValues.LAST_PROCESSING_STATUS, spec.getLastProcessingStatus());
     setOrRemove(document, SpecArcadeDbValues.REVISION, spec.getRevision());
-    setOrRemove(document, SpecArcadeDbValues.LAST_DIFF_ID, spec.getLastDiffId());
   }
 
   /** Encodes the populated fields of an upstream observation. */

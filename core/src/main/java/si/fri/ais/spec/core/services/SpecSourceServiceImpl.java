@@ -81,6 +81,7 @@ public class SpecSourceServiceImpl implements SpecSourceService {
 
   public void delete(SpecSourceContext context) {
     SpecSource specSource = requireActiveSource(context);
+    specs.deleteSourceSpecs(specSource.getId());
     sources.delete(specSource.getId());
   }
 

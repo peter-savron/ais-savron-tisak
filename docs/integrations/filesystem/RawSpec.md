@@ -4,7 +4,9 @@ On source creation, create `<data-root>/<workspace-uuid>/specs/<spec-source-uuid
 
 When moving a legacy source directory that was created directly under the workspace, place it under `specs/` and preserve its UUID name and Git contents.
 
-Use `<label>-<spec-uuid>.<ext>`. For the label, take the upstream basename without its final extension, lowercase ASCII letters, replace runs outside ASCII letters and digits with a hyphen, limit to 40 characters and strip boundary hyphens. Use `spec` for an empty label. The Spec UUID identifies the logical spec. Fix the label at first publication so edits remain at one path. Record the path per revision if the output extension changes. Use `.md` for Markdown and `.txt` for plain text. For example, a locator ending in `Install Guide.pdf` yields the label `install-guide`. Never interpolate the full upstream path into the destination.
+Name normalized files `<spec-uuid>.<ext>` in both staging and the published working tree. Use `.md` for Markdown and `.txt` for plain text. The upstream name and path do not determine the managed filename. Record the path per revision if the output extension changes.
+
+Write each pending file directly in the source working tree and stage its path in the Git index. Commit the pending files together as a source snapshot. A rejected publication keeps its staged work available for retry. Committed content reads use the recorded Git revision.
 
 ## Per-file history
 

@@ -34,6 +34,13 @@ importing `SyncEvent.Change` and using `Change` in code, import `SyncEvent` and 
 Import static methods and fields only when they are well-known (e.g. `Optional.ofNullable` or `Objects.equals`) or have
 names that are specific (like `checkObjectNameMatchesPattern` - a method named `verify` is not specific).
 
+## Concurrency
+
+For independent writes, key Java locks by the individual item ID. Avoid repository-wide or
+parent-resource locks while processing an item, including shared parent locks and locks held
+while streaming content. Coordinate operations that change shared state at the boundary where
+that state is changed.
+
 ## Variables
 
 Do not use `var` shorthands, always write class names. Avoid reassigning variables unless some rare cases where loops

@@ -53,6 +53,8 @@ public class SpecSourceRepositoryLocalImpl implements SpecSourceRepository {
   private final Database database;
   private final StorageConfig storageConfig;
   private final ReentrantLock writeLock = new ReentrantLock();
+  private final SpecLockRegistry<ReentrantLock> sourceClaims =
+      new SpecLockRegistry<>(ReentrantLock::new);
 
   public SpecSourceRepositoryLocalImpl(
       ArcadeDbChangelogRepository changelogRepository,
@@ -173,23 +175,33 @@ public class SpecSourceRepositoryLocalImpl implements SpecSourceRepository {
     }
   }
 
+  private SpecLockRegistry.Scope acquireSourceClaim(UUID sourceId) {
+    return sourceClaims
+        .tryAcquire(sourceId, lock -> lock)
+        .orElseThrow(() -> new SpecSourceBusyException("Source is busy: " + sourceId));
+  }
+
   @Override
   public void update(SpecSource source) {
-    write(() -> {
-      // ArcadeDB's explicit locks cover types or buckets and last until the transaction ends.
-      try (var result = database.command("sql", "LOCK TYPE " + TYPE)) {
-        result.next();
-      }
-      Document document = requireDocument(source.getId());
-      if (SpecSource.Status.MARKED_FOR_DELETION.name().equals(document.getString(STATUS))) {
-        throw new SpecSourceBusyException("Source is marked for deletion: " + source.getId());
-      }
-      saveMutableFields(source, document.modify());
-    });
+    try (SpecLockRegistry.Scope claim = acquireSourceClaim(source.getId())) {
+      database.transaction(() -> {
+        Document document = requireDocument(source.getId());
+        if (SpecSource.Status.MARKED_FOR_DELETION.name().equals(document.getString(STATUS))) {
+          throw new SpecSourceBusyException("Source is marked for deletion: " + source.getId());
+        }
+        saveMutableFields(source, document.modify());
+      });
+    }
   }
 
   @Override
   public void delete(UUID sourceId) {
+    try (SpecLockRegistry.Scope claim = acquireSourceClaim(sourceId)) {
+      deleteRegistration(sourceId);
+    }
+  }
+
+  private void deleteRegistration(UUID sourceId) {
     writeLock.lock();
     try {
       Document document = requireDocument(sourceId);
@@ -255,15 +267,6 @@ public class SpecSourceRepositoryLocalImpl implements SpecSourceRepository {
             .call()) {
       log.debugf("Git repository was initialized %s", git.toString());
       // Closing Git releases the repository handle before the database write.
-    }
-  }
-
-  private void write(Runnable operation) {
-    writeLock.lock();
-    try {
-      database.transaction(operation::run);
-    } finally {
-      writeLock.unlock();
     }
   }
 
