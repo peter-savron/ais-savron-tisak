@@ -321,6 +321,7 @@ class SpecSynchronizer {
       SpecSource source, SpecProvider provider, SpecProcessingStage spec) {
     Spec.Remote remote = spec.getRemote();
     Spec.Processed previousPublication = spec.getProcessed();
+    log.debugf("Processing spec %s from source %s", remote.getExternalId(), source.getId());
     try (ResettableFile observed =
         provider.read(source, remote.getExternalId(), source.getLastSyncCursor())) {
 
@@ -364,7 +365,7 @@ class SpecSynchronizer {
       }
       return SpecSyncResult.Change.Outcome.SUCCESS;
     } catch (DocumentProcessingException e) {
-      log.warn("Could not process the document", e);
+      log.warnf(e, "Could not process spec %s from source %s", remote.getExternalId(), source.getId());
       spec.setLastProcessingStatus(Spec.ProcessingStatus.UNPROCESSABLE);
       specs.stage(spec);
       return SpecSyncResult.Change.Outcome.UNPROCESSABLE;

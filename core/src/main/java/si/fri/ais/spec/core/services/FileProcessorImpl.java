@@ -8,11 +8,13 @@ import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.Comparator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.jbosslog.JBossLog;
 import si.fri.ais.spec.core.exceptions.DocumentProcessingException;
 import si.fri.ais.spec.core.ports.outgoing.FileProcessor;
 
 @ApplicationScoped
 @RequiredArgsConstructor
+@JBossLog
 public class FileProcessorImpl implements FileProcessor {
   private final FileTypeDeterminer determiner;
   private final Instance<Converter> converters;
@@ -21,6 +23,7 @@ public class FileProcessorImpl implements FileProcessor {
   public String process(Path file, OutputStream destination) throws DocumentProcessingException {
     try {
       String mime = determiner.detect(file);
+      log.debugf("Detected MIME type %s for file %s", mime, file);
       FileProcessor.Converter converter =
           converters.stream()
               .filter(c -> c.accepts(mime))

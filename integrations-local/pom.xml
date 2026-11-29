@@ -13,5 +13,16 @@
             <groupId>si.fri.ais</groupId>
             <artifactId>core</artifactId>
         </dependency>
+        <!-- TODO versions -->
+        <dependency>
+            <groupId>io.github.bonede</groupId>
+            <artifactId>tree-sitter</artifactId>
+            <version>0.26.6</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.bonede</groupId>
+            <artifactId>tree-sitter-java</artifactId>
+            <version>0.23.5</version>
+        </dependency>
     </dependencies>
 </project>
