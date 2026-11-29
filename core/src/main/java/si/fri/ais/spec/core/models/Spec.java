@@ -1,6 +1,8 @@
 package si.fri.ais.spec.core.models;
 
-import jakarta.validation.constraints.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.Builder;
@@ -8,29 +10,52 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
-/** An upstream item and its optional normalized publication. */
+/** Stable identity and lifecycle of an upstream item and its optional normalized publication. */
 @Getter
 @SuperBuilder
 @Setter
 public class Spec {
-  /**
-   * NEW, UPDATED, MOVED and REINTEGRATED remain in effect until processing succeeds and sets
-   * UP_TO_DATE. DELETED marks an item confirmed absent from its source; UNAVAILABLE marks a read or
-   * processing failure.
-   */
-  public enum Status {
-    UP_TO_DATE, // TODO rename to PROCESSED
-    DELETED,
-    EXCLUDED,
-    UNRESOLVED,
-    ACCESS_DENIED,
-    UNAVAILABLE,
-    NEW,
-    UPDATED,
-    NO_CHANGE,
-    MOVED,
-    REINTEGRATED,
-    UNPROCESSABLE
+  /** Stable UUID assigned by core when the item is first recorded. */
+  private UUID id;
+
+  /** Owning source, which scopes the remote lookup key. */
+  @NotNull private UUID sourceId;
+
+  /** Latest upstream observation and fetched input metadata. */
+  @NotNull @Valid private Remote remote;
+
+  /** Last successfully normalized publication, absent until first publication. */
+  @Valid private Processed processed;
+
+  /** Most recent change handled by synchronization or explicit retry. */
+  @NotNull private SpecProcessingEvent lastProcessingEvent;
+
+  /** State of the most recent processing attempt. */
+  @NotNull private ProcessingStatus lastProcessingStatus;
+
+  /** Opaque source snapshot revision recorded on commit. Null while the item is staged. */
+  private String revision;
+
+  /** ID of the most recent reverse metadata diff, absent before history exists. */
+  private UUID lastDiffId;
+
+  /** True when the repository read this snapshot while the source was syncing. */
+  private boolean potentiallyStale;
+
+  /** Whether ordinary application queries should hide this item's publication. */
+  @Builder.Default private Boolean ignored = false;
+
+  /** Whether the publication has been retired from ordinary reads. */
+  @Builder.Default private Boolean deleted = false;
+
+  /** Whether this snapshot is ignored. */
+  public boolean isIgnored() {
+    return Boolean.TRUE.equals(ignored);
+  }
+
+  /** Whether this snapshot is retired. */
+  public boolean isDeleted() {
+    return Boolean.TRUE.equals(deleted);
   }
 
   public enum ProcessingStatus {
@@ -40,51 +65,55 @@ public class Spec {
     UNPROCESSABLE
   }
 
-  /** Stable UUID assigned by core when an item is first recorded. */
-  private UUID id;
+  /** Provider metadata and provenance of the fetched input. */
+  @Getter
+  @Setter
+  @Builder
+  public static class Remote {
+    /** Source-scoped lookup key, such as `api/orders.md` for a local file. */
+    @NotBlank private String externalId;
 
-  /** Current discovery and processing state. */
-  @NotNull private Status status;
+    /** Hash reported by the provider at discovery, when available. */
+    private String externalHash;
 
-  @NotNull private UUID sourceId;
+    /** Display filename reported by the provider, when available. */
+    private String fileName;
 
-  /**
-   * Provider-assigned key used to match this document across scans of the same source. For local
-   * files, this is the source-relative path, such as api/orders.md.
-   */
-  @NotBlank private String externalId;
+    /** Upstream address, such as a URL or file path. */
+    private String location;
 
-  /** Upstream hash associated with this spec. */
-  private String externalHash;
+    /** Upstream modification time, when available. */
+    private Instant updatedAt;
 
-  /** Display filename supplied by the provider, when available. */
-  private String fileName;
+    /** Hash computed from the exact bytes retrieved. */
+    private String contentHash;
 
-  /** Location where the spec can be retrieved (e.g. URL or file path) */
-  private String location;
+    /** Upstream input format, when available. */
+    private String inputFormat;
 
-  /** Upstream modification timestamp, when available. */
-  private Instant updatedAt;
+    /** Short description of the upstream item. */
+    private String metadata;
+  }
 
-  private String inputFormat;
-  private String contentHash;
+  /** Metadata of the last successful normalized publication. */
+  @Getter
+  @Setter
+  @Builder
+  public static class Processed {
+    /** Hash of the normalized output bytes. */
+    private String contentHash;
 
-  /** Hash of the processed document. */
-  private String processedHash;
+    /** Managed filename recorded by storage. */
+    private String fileName;
 
-  private String revision;
-  private String metadata;
-  @NotNull private ProcessingStatus processingStatus;
+    /** Managed location recorded by storage. */
+    private String location;
 
-  /** True when the repository read this snapshot while the source was syncing. */
-  private boolean potentiallyStale;
+    /** MIME type of the normalized output. */
+    private String format;
 
-  /**
-   * True when application queries should limit access to this Spec; synchronization preserves this
-   * setting.
-   */
-  @Builder.Default private boolean ignored = false;
+    /** Revision of the last successful publication, retained if a later attempt is unprocessable. */
+    private String revision;
+  }
 
-  /** True when the last publication has been retired from ordinary reads. */
-  private boolean deleted;
 }

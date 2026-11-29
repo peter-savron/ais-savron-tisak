@@ -1,26 +1,58 @@
 package si.fri.ais.spec.core.models;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
-import lombok.Builder;
 import java.util.List;
+import java.util.UUID;
+import lombok.Builder;
+import lombok.Getter;
 
 /**
- * Committed source and Specs processed by one synchronization.
+ * Source identity and the outcomes recorded by one synchronization.
  *
- * @param source full source whose items were reconciled
- * @param specs discovered or retried Specs with their resulting statuses
+ * @param specSourceId ID of the synchronized source
+ * @param specSourceName name of the synchronized source
+ * @param specSourceRoot configured root of the synchronized source
+ * @param status aggregate synchronization outcome
+ * @param changes item events and their processing outcomes
  */
 @Builder
-public record SpecSyncResult(@NotNull SpecSource source, List<Spec> specs, Status status) {
-    // TODO totally update model to have a list of difference records and a Status
-    public SpecSyncResult {
-        specs = List.copyOf(specs);
-    }
+public record SpecSyncResult(
+    @NotNull UUID specSourceId,
+    @NotNull String specSourceName,
+    @NotNull String specSourceRoot,
+    @NotNull Outcome status,
+    @NotNull List<@NotNull @Valid Change> changes) {
 
-    public enum  Status {
-        FAILURE,
-        PARTIAL_FAILURE,
-        SUCCESS_UNRESOLVED,
-        SUCCESS
+  public SpecSyncResult {
+    changes = List.copyOf(changes);
+  }
+
+  @Getter
+  public enum Outcome {
+    FAILURE(false),
+    PARTIAL_FAILURE(false),
+    SUCCESS_UNRESOLVED(true),
+    SUCCESS(true);
+
+    private final boolean success;
+
+    Outcome(boolean success) {
+      this.success = success;
     }
+  }
+
+  @Builder
+  public record Change(
+      @NotNull SpecProcessingEvent event,
+      @NotNull Outcome outcome,
+      @NotNull UUID specId,
+      @NotNull String filename,
+      @NotNull String locator) {
+    public enum Outcome {
+      SUCCESS,
+      ERROR,
+      UNPROCESSABLE;
+    }
+  }
 }

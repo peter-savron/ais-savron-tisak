@@ -1,6 +1,6 @@
 # RawSpecIndex in ArcadeDB
 
-Use the project’s pinned ArcadeDB 26.11.1 capabilities for [RawSpecIndex](../../features/RawSpecIndex.md). Published [RawSpec vertices](Spec.md) and their Git revisions remain the source of index input.
+Use the project’s pinned ArcadeDB 26.11.1 capabilities for [post-MVP RawSpecIndex](../../todo/RawSpecIndex.md). Published [RawSpec vertices](Spec.md) and their Git revisions remain the source of index input.
 
 | Search | Index and representation |
 | --- | --- |

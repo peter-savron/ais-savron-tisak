@@ -22,11 +22,13 @@ Every workspace operation requires the acting user's UUID. The workspace core us
 
 | Operation | Behavior |
 | --- | --- |
-| Create | Creates a workspace for the acting user. Validates the name and rejects a duplicate within that user's workspaces. Creation succeeds once the workspace and its [RawSpecIndex](RawSpecIndex.md#initialization-and-changes) have been initialized. |
+| Create | Verifies that the acting user exists, rejects a duplicate name within that user's workspaces, and creates the workspace. |
 | Update | Changes any supplied combination of name, title, and description. Omitted fields retain their values. A name change follows the same validation and uniqueness rules as creation. |
 | Delete | Removes the workspace after any remaining components have been handled through their own lifecycle rules. If a component still requires the workspace, reject deletion. |
 | Get by ID | Retrieves an owned workspace by its UUID. |
 | Get by name | Retrieves a workspace by its exact name within the acting user's workspaces. |
 | List | Returns all workspaces owned by the acting user. Returns an empty list when the user owns none. |
+
+The [post-MVP RawSpecIndex proposal](../todo/RawSpecIndex.md#initialization-and-changes) describes planned index initialization for new workspaces.
 
 See the [CLI specification](../api/cli/Workspace.md) [ArcadeDB storage specification](../integrations/arcadedb/Workspace.md), and [filesystem storage specification](../integrations/filesystem/Workspace.md).

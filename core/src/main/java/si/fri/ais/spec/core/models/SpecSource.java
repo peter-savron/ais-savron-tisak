@@ -19,12 +19,6 @@ public class SpecSource {
     MARKED_FOR_DELETION
   }
 
-  public enum SyncEndState {
-    SUCCESS,
-    PARTIAL_FAILURE,
-    SUCCESS_UNPROCESSABLE_DOCS
-  }
-
   public boolean isPotentiallyStale() {
     return status == Status.SYNCING;
   }
@@ -36,13 +30,14 @@ public class SpecSource {
   @Pattern(regexp = NamedObject.NAME_FORMAT)
   private String name;
 
-  @NotNull private Status status;
+  /** Continuation cursor persisted after the most recently processed discovery batch. */
+  private String lastSyncCursor;
 
-  /** End state of the latest committed sync, or null before the first committed sync. */
-  private SyncEndState lastSyncResult;
+  @NotNull private Status status;
 
   @NotBlank private String type;
   @NotBlank private String root;
-  private String subfolder;
+  private String partition;
+
   @NotNull private List<@NotBlank String> selectionRules;
 }

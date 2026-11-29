@@ -27,8 +27,8 @@ public interface SpecSourceRepository {
 
   /**
    * Apply the core edit to the current source atomically and discard it if it throws. Serialize
-   * this write with sync item writes. Persist status and the latest sync result together. A
-   * rejected edit leaves the stored state intact.
+   * this write with sync item writes. Persist source fields, including the last sync cursor, with
+   * status and the latest sync result. A rejected edit leaves the stored state intact.
    */
   void update(SpecSource specSource);
 

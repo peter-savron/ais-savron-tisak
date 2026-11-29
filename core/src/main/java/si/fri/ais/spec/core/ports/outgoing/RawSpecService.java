@@ -29,6 +29,7 @@ public interface RawSpecService {
     Optional<InputStream> content(@Valid @NotNull WorkspaceContext context, @NotNull UUID rawId);
     /** Return visible publication history in revision order, with IDs usable for diff and publication timestamps. */
     Optional<List<RawSpecRevision>> getRevisions(@Valid @NotNull WorkspaceContext context, @NotNull UUID rawId);
+    /** Return the base values of Spec fields that changed between the selected revisions. */
     Optional<SpecDiff> diff(@Valid @NotNull WorkspaceContext context, @NotNull UUID rawId,
                             @NotBlank String base, @NotBlank String target);
 }

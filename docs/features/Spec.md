@@ -1,108 +1,143 @@
 # Spec
 
-A workspace uses a SpecSource to select upstream items. One Spec represents each upstream item and its optional normalized publication. Each publication can have multiple saved revisions.
+A [workspace](Workspace.md) uses a SpecSource to select upstream items. Each Spec records a stable local identity, the latest recorded upstream observation and the metadata of its last successful normalized publication. [RawSpecService](RawSpecService.md) reads publications and history.
 
 ## Core models
 
 ### SpecSource
 
-| Field | Required | Meaning |
-| --- | --- | --- |
-| Source ID | Yes | Identifies the source referenced by Specs. |
-| Spec name | Yes | Stable directory name assigned at creation, unique within the workspace. See [SpecSourceService](SpecSourceService.md). |
-| Workspace UUID | Yes | Identifies the [workspace](Workspace.md) that owns the source. |
-| Status | Yes | Lifecycle enum. Create as `ACTIVE`. An admitted sync transitions to `SYNCING` and returns to `ACTIVE` at completion or abort. Reads during sync carry the [freshness flag](SpecSourceService.md#reads-and-writes-during-sync). Deletion transitions from `ACTIVE` to `MARKED_FOR_DELETION`, which permits only deletion progress as a mutation. |
-| SpecType | Yes | Defines the accepted location and selection data. |
-| Source root | Yes | String identifying the upstream location. The selected SpecType defines its accepted syntax, validates the supplied string and interprets its value. |
-| Subfolder | No | Selector within the root. Its syntax and interpretation belong to the SpecType. Preserve the supplied expression for type-specific validation, for example `/spec` within a monorepo or a page subtree within a Confluence space. |
-| Selection rules | Yes | Determine which items to include within the configured scope. |
-
-### RemoteSpec
-
-A provider reports upstream facts and its discovery outcome in a RemoteSpec. Its discovery status is `UNCHANGED`, `MOVED`, `MODIFIED` or `DELETED`; application `Spec.Status` values are assigned by the synchronizer.
-
-| Field | Required | Meaning |
-| --- | --- | --- |
-| External ID | Yes | Provider-scoped key used to retrieve the upstream item. |
-| External hash | When available | Provider-reported hash used by core to detect upstream content changes and recognize moved items. |
-| File name | When available | Current upstream filename. |
-| Updated at | When available | Upstream modification time. |
-| Moved from | When moved | Previous source-scoped key. |
-| Moved to | When moved | Current source-scoped key. |
-| Discovery status | Yes | `UNCHANGED` leaves the Spec alone, `MOVED` processes it at its new key, `MODIFIED` enters the processing pipeline, and `DELETED` enters the deletion pipeline. |
+| Field | Meaning |
+| --- | --- |
+| `id` | Source UUID assigned at creation. |
+| `workspaceId` | Owning workspace UUID. |
+| `name` | Stable source name. The repository contract requires uniqueness within the workspace. |
+| `lastSyncCursor` | Provider batch cursor recorded after a successful batch. Initially unset. |
+| `status` | `ACTIVE`, `SYNCING` or `MARKED_FOR_DELETION`. See [source lifecycle](SpecSourceService.md#reads-and-writes-during-sync). |
+| `type` | Case-sensitive provider identifier. |
+| `root` | Required upstream location in the provider's syntax. |
+| `partition` | Optional selector within the root, exposed as the subfolder in source commands. |
+| `selectionRules` | Provider-specific list of rules. The list is required and entries must be nonblank. |
 
 ### Spec
 
-A Spec records the latest upstream observation. Its published version retains the provenance of the last successful conversion. The upstream bytes and the stored normalized text are retrieved separately.
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable UUID assigned when core first records an item. |
+| `sourceId` | Source UUID that scopes upstream lookup. |
+| `remote` | Latest upstream observation and fetched input metadata. |
+| `processed` | Last successful normalized publication metadata, absent before first publication. |
+| `lastProcessingEvent` | `NEW`, `UPDATED`, `MOVED`, `REINTEGRATED`, `DELETED` or `NO_CHANGE`. |
+| `lastProcessingStatus` | `PENDING` for staged work, `DONE` for successful processing, reuse or deletion, `FAILED` for read or other processing errors, or `UNPROCESSABLE` for a document conversion failure. |
+| `revision` | Opaque source snapshot revision assigned by the repository on commit. |
+| `lastDiffId` | Latest reverse metadata diff UUID, if history exists. |
+| `potentiallyStale` | Read-time flag derived from source status. |
+| `ignored` | Defaults to false. Ordinary item and publication queries hide ignored records. Sync preserves the flag. |
+| `deleted` | Defaults to false. A deletion event retires the publication from ordinary reads once committed. |
 
-| Field | Required | Meaning |
-| --- | --- | --- |
-| Spec UUID | Yes once recorded | Stable across observations, publication, soft deletion and reactivation. |
-| Source ID | Yes | ID of the SpecSource used to read the item. |
-| Item identity | Yes | The normalized path relative to the effective spec root is the sole identity within a source. The source supplies the lookup scope. A content hash identifies an observation of the item. |
-| Current locator | Yes | Relative path used to retrieve this observation. |
-| External hash | When available | Hash reported during discovery and compared against the previous sync snapshot. |
-| Input format | Yes | Upstream format of the item, which may be binary. The provider supplies this provenance; document processing does not mutate the Spec. |
-| `status` | Yes | Synchronization classification. `UP_TO_DATE` means processing succeeded. `NEW`, `UPDATED`, `MOVED` and `REINTEGRATED` describe changes awaiting processing; `DELETED` marks an upstream deletion record; `UNAVAILABLE` marks an empty read or read/processing exception. `EXCLUDED`, `ACCESS_DENIED` and `UNRESOLVED` describe selection or access outcomes. |
-| Original content hash | After a successful read | Hash of the exact retrieved bytes for a file or of the SpecType’s stable serialization for other content. |
-| Upstream revision | When available | Upstream revision of the content actually retrieved. |
-| Brief metadata | Yes | Short plain-text description for an LLM giving the item’s title or name and its origin, such as “Release checklist from the Platform team wiki.” When the title is unavailable, use the item locator and source type. |
-| `processingStatus` | Yes | State of the observed item. See the transitions below. |
-| Published version | After first publication | Snapshot of the provenance and output format. Retained after failure or soft deletion. |
-| Deleted | Yes | Whether the publication has been retired from ordinary reads. |
-| `ignored` | Yes | Defaults to `false`. When `true`, limits application access to this Spec's publication and content. Synchronization still tracks and processes it, preserving this flag. |
-| Potentially stale | Yes | Whether the source was syncing when the repository read the snapshot. |
+### Spec.Remote
 
-A new, changed, moved or reintegrated reference is `PENDING`. The feature that continues processing marks that version `DONE` on success or `FAILED` on an exception. An empty read or read/processing exception sets Spec `status` to `UNAVAILABLE` and processing status to `FAILED`. An upstream deletion record sets `status` to `DELETED` and processing status to `UNAVAILABLE`. Rediscovery after unavailability or an explicit processing retry returns the item to `PENDING`. A completion for an older observation cannot overwrite the state of a newer one. Successful synchronization sets `status` to `UP_TO_DATE` and processing status to `DONE`.
+| Field | Meaning |
+| --- | --- |
+| `externalId` | Required nonblank provider lookup key within the source. |
+| `externalHash` | Upstream discovery hash, when available. |
+| `fileName` | Upstream display filename, when available. |
+| `location` | Upstream address, when available. |
+| `updatedAt` | Upstream modification time, when available. |
+| `contentHash` | SHA-256 of the retrieved bytes. |
+| `inputFormat` | Upstream input format, when available. |
+| `metadata` | Optional description. New items resolved from additions or updates initialize it to the external ID. |
 
-`status` describes how discovery resolved the upstream item and whether it is current. `processingStatus` describes whether work for that item is pending, complete, failed or unavailable. Keep these as separate dimensions: one `Status` enum would need separate pending and failed values for every change kind. To find every item that did not complete successfully, filter `processingStatus != DONE`; use `status` to identify the reason or change type.
+### Spec.Processed
 
-### PublishedVersion
+| Field | Meaning |
+| --- | --- |
+| `contentHash` | SHA-256 of the normalized output bytes. |
+| `fileName` | Managed filename recorded by storage. |
+| `location` | Managed location recorded by storage. |
+| `format` | MIME type returned by the [DocumentProcessor](DocumentProcessor.md). |
+| `revision` | Revision of the last successful publication. The repository retains it when a later commit leaves the publication unchanged. |
 
-| Field | Required | Meaning |
-| --- | --- | --- |
-| Locator | Yes | Upstream location used for this publication. |
-| Input format | Yes | Format of the upstream content. |
-| Content hash | When available | Hash of the bytes used for publication. |
-| Upstream revision | When available | Upstream version used for publication. |
-| Metadata | Yes | Description associated with the published input. |
-| Output format | Yes | MIME type of the separately stored normalized text. |
+### SpecIdentifiers
+
+A compact source-scoped projection used for reconciliation.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable Spec UUID. |
+| `externalId` | Provider lookup key. |
+| `hash` | Last recorded retrieved-content hash, when available. |
+| `externalHash` | Last recorded discovery hash, when available. |
+
+### SpecProcessingStage
+
+| Field | Meaning |
+| --- | --- |
+| Inherited Spec fields | Complete candidate snapshot for the same stable item. Its revision stays null until commit. |
+
+Core maps a Spec to a stage before processing. `getStage` returns only a stored stage, if present. `stage` upserts by Spec UUID. Ordinary readers see the committed Spec until commit. The repository commit contract accepts stages in `DONE` or `UNPROCESSABLE` and rejects pending or failed stages. See the [current sync limitation](SpecSourceService.md#commit-and-recovery).
+
+### SpecDiff
+
+SpecDiff extends Spec. The commit mapper compares the final candidate against the preceding committed Spec. Simple fields record their previous value only when changed; unchanged fields are null. `remote` and `processed` are present when they existed before the commit, and their simple fields are null when unchanged. A null composite means it was absent before the commit.
+
+| Field | Meaning |
+| --- | --- |
+| ID | Unique history entry ID. |
+| Last diff ID | Link to the item's preceding entry, if present. |
+| Source ID | Previous source UUID when changed. |
+| Remote | Sparse previous upstream values; null means the object was absent. |
+| Processed | Sparse previous publication values; null means the object was absent. |
+| Last processing event | Previous event when changed. |
+| Last processing status | Previous status when changed. |
+| Revision | Previous snapshot revision when changed. |
+| Ignored | Previous visibility flag when changed, including false. |
+| Deleted | Previous retirement flag when changed, including false. |
+
+The initial commit creates the Spec. Subsequent commits link each promoted Spec to its new diff and consume its stage atomically. A rejected commit keeps the stage available for retry. See the [storage contract](../integrations/arcadedb/Spec.md).
+
+### SpecContentDiff
+
+This standalone model supports line mapping. RawSpecService revision comparison returns metadata through [SpecDiff](#specdiff).
+
+| Field | Meaning |
+| --- | --- |
+| Before line count | Number of lines in the original file. An empty file has zero lines. |
+| After line count | Number of lines in the revised file. |
+| Edits | Ordered changed lines. Each side records a one-based line number and exact text, including its line ending when present. |
+
+An insertion supplies the after side, a deletion supplies the before side, and an explicitly matched rewrite supplies both. Unchanged lines are implicit. For example, inserting a new first line shifts original line 1 to revised line 2. `lineAfter(1)` then returns 2 and `lineBefore(2)` returns 1. Deleted and inserted lines have no counterpart in the opposite version. Out-of-range line numbers raise an index error.
 
 ## SpecSource management
 
-Every operation requires the acting user’s UUID. Core verifies workspace ownership. A source in another user’s workspace has the same lookup outcome as a missing source.
+Source operations verify workspace ownership. A source in another user's workspace has the same lookup outcome as a missing source.
 
 | Operation | Behavior |
 | --- | --- |
-| Create | Verify that the [user](User.md) exists and owns the supplied workspace. Validate the source configuration for its SpecType and assign a stable source ID. |
-| Get | Return the source configuration by source ID. |
-| List | Return the sources of the supplied workspace, including an empty list when applicable. |
-| Update | Validate changes to the root, subfolder or selection rules. Preserve omitted fields and the source ID. Changing the root is supported but discouraged because an existing relative locator may identify a different file. Reconcile observations against the new scope before reusing processing results. |
-| Delete | Mark the source and perform the [ordered deletion](SpecSourceService.md#source-deletion) before removing its registration. Source management never modifies the upstream files. |
+| Create | Verify that the [user](User.md) exists and owns the supplied workspace. Assign an ID and `ACTIVE` status, validate the proposed configuration with its provider and persist it. |
+| Get | Return the source by ID within the authorized workspace, or an empty result. |
+| List | Return the sources of the authorized workspace. |
+| Update | Apply supplied root, subfolder and selection-rule changes. An explicit clear removes the subfolder. Validate the resulting configuration before saving it. The name and provider type stay fixed. |
+| Delete | Resolve the source in the authorized workspace and delegate removal to the [source repository](SpecSourceService.md#source-deletion). |
 
 ## Synchronizing Specs
 
-Sync discovery either returns the complete current selection or fails. It uses only the SpecSource configuration; it does not depend on previously stored Specs. Core resolves returned items against stored Specs by external ID and external hash. Only Specs resolved as `NEW`, `UPDATED`, `MOVED` or `REINTEGRATED` are queued for processing; unchanged Specs are left out. A new path is an addition. Different bytes at the same path are an update. A rename can reuse the existing Spec when its external hash matches.
+Each [discovery batch](SpecSourceService.md#specsyncevent) is reconciled against a source-scoped index of stored Spec identifiers. Core handles moves first, then additions and updates, then deletions.
 
-The `ignored` flag does not affect discovery, reconciliation or processing. Synchronization preserves it for existing Specs. Ignored Specs remain tracked, but RawSpec publication listings and workspace-authorized publication, content, revision and diff reads omit them.
+- For an explicit move, look up both endpoints. Reuse the destination Spec if one exists and stage retirement of the previous Spec when both exist. Otherwise reuse the previous Spec or allocate a new one at the destination.
+- For an addition or update, match by external ID first. An update with no key match can reuse the Spec with a unique matching external hash as an inferred move. If there is no match, allocate a new Spec. A matched retired item is eligible for reintegration.
+- For a deletion, stage the matching Spec as deleted with event `DELETED` and processing status `DONE`. An unknown key produces no change. Core performs this lookup against the batch's initial identifier index and does not independently guard against overlapping deletion and update events.
 
-When retrieving items from an upstream source, the provider should use as `externalId` the document or object field most likely to preserve identity across mutations. Prefer an immutable source-assigned identifier over mutable fields such as a path or title. If no suitable stable field exists, define a move-resolution mechanism that can relate the previous and current external IDs. When the provider cannot resolve a move directly, the synchronizer may use additional move-detection algorithms over available hashes or metadata. Such a match must not merge distinct items when identity is ambiguous.
-
-Report confirmed disappearance separately from exclusion by changed selection rules. If discovery cannot cover the full selection, fail the sync before applying observations. Report individual read failures with the affected locator and reason. Record only verified observations as the new comparison baseline. The [DocumentProcessor](DocumentProcessor.md) transforms a file supplied for an Spec. Normalization follows conversion.
+Read candidates using their external ID and observed modification time. A missing read or read exception reports `FAILED`. Core compares the fetched bytes' SHA-256 with the recorded remote content hash. An equal hash produces `NO_CHANGE` and `DONE`, reusing existing publication metadata. Otherwise core records the new hash, converts the file, and stages the normalized content and its metadata. A conversion exception records `UNPROCESSABLE`. See [commit and recovery](SpecSourceService.md#commit-and-recovery) for how staged results affect ordinary reads.
 
 ## SpecProvider
 
-A [SpecSource](#specsource) stores one workspace’s configuration. A `SpecProvider` is the outgoing port through which core validates that configuration, discovers upstream items and reads their content. Each provider serves one SpecType. Register its CDI bean with an explicit `@Named` value matching the stable, case-sensitive type identifier. Core uses that name to resolve the provider. Core checks workspace ownership before discovery and reads.
+Providers interpret source configuration and read upstream without modifying it. Register each provider as a CDI bean with an explicit `@Named` value matching its source type. Core resolves the provider by that name.
 
 | Operation | Provider contract |
 | --- | --- |
-| `describeConfiguration()` | Return a nonempty Markdown guide with required and optional settings, root and subfolder syntax, selection rules and an example. This operation takes no arguments and works before source creation, without an upstream connection. |
-| `validate(source)` | Check the proposed source configuration against the type’s requirements on creation or update. Reject invalid settings. |
-| `discover(source)` | Apply the current selection rules within the root and optional subfolder. Return all selected RemoteSpecs containing upstream hashes and other upstream facts, without application statuses. Return only after the complete selection has been scanned; raise DISCOVERY_FAILED if any issue prevents a complete result. |
-| `read(source, observed)` | Reassess the same source and item identity at read time. A successful `Read` supplies a stable file containing the observed version. Throw a reason-coded read exception if the content cannot be retrieved or its version has changed. Core passes the file to the [DocumentProcessor](DocumentProcessor.md) and closes the read handle after conversion. |
+| `describeConfiguration()` | Return a nonempty Markdown guide covering root and subfolder syntax, selection rules and a configuration example. It is available before source creation and without an upstream connection. |
+| `validate(source)` | Validate root, partition and selection rules. Report configuration violations with field paths and reasons. |
+| `discover(source, cursor)` | Return one [batch of changes](SpecSourceService.md#specsyncevent), beginning a scan on a null cursor. Successive batches belong to the same scan. Supply a continuation when another batch follows and report deletion only on confirmed absence. Raise `DISCOVERY_FAILED` when discovery cannot be completed. |
+| `read(source, externalId, updatedAt)` | Return a stable file handle and verify the observed modification time when available. Return null for absence and throw a reason-coded read exception on failure, including `VERSION_CHANGED` when applicable. Core closes the handle. |
 
-The synchronizer processes `MOVED` RemoteSpecs first, then `MODIFIED`, then `DELETED`. A move resolves the existing Spec using `movedFrom` (or the external hash when no previous key is supplied), changes its external ID to `movedTo`, and runs the processing pipeline at the new location. A modified item resolves by external ID first, then by external hash. It is `NEW` when neither matches, `UPDATED` when the matched item's hash is absent or changed, or `REINTEGRATED` when the matched Spec was deleted. If reading a modified item returns empty or throws, its status becomes `UNAVAILABLE`. A deleted record with no matching Spec is ignored. Deletion applies only to an `UP_TO_DATE` Spec; if a moved or modified item resolved to that Spec during the same scan, the deletion is skipped. Discovery issues that prevent a complete result are thrown by the provider before reconciliation.
-
-For example, the `LOCAL_FILES` configuration with root `file:///work/repo` and subfolder `spec` reads selection rules from `/work/repo/spec/.specignore`. A line containing `/drafts/` excludes the top-level drafts directory. A regular file at `api/order.md` remains selected under this rule. If its bytes change between discovery and retrieval, the read fails with `VERSION_CHANGED`; a later complete discovery and read can process the new version.
-
-The [LOCAL_FILES integration](../integrations/filesystem/LocalFiles.md) defines filesystem discovery and reads. The [post-MVP sync and history proposal](../todo/SpecSource.md) describes how core can use these observations and the resulting publication.
+See the [LOCAL_FILES integration](../integrations/filesystem/LocalFiles.md) and the [post-MVP sync and history proposal](../todo/SpecSource.md).

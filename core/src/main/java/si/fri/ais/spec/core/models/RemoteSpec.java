@@ -15,11 +15,9 @@ import java.time.Instant;
  * @param updatedAt upstream modification time, when available
  * @param movedFrom previous source-scoped key, when this item moved
  * @param movedTo current source-scoped key, when this item moved
- * @param status whether this item is unchanged, moved, modified or deleted upstream
+ * @param status the observed upstream change, distinguishing new items from updates
  */
 @Builder
 public record RemoteSpec(@NotBlank String externalId, String externalHash,
                          String fileName, Instant updatedAt, String movedFrom, String movedTo,
-                         @NotNull Status status) {
-    public enum Status { UNCHANGED, MOVED, MODIFIED, DELETED }
-}
+                         @NotNull SpecProcessingEvent status) {}

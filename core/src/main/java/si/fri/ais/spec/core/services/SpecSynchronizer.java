@@ -19,8 +19,6 @@ import si.fri.ais.common.core.utils.files.ResettableTempFile;
 import si.fri.ais.spec.core.exceptions.DocumentProcessingException;
 import si.fri.ais.spec.core.exceptions.SpecSourceReadException;
 import si.fri.ais.spec.core.models.*;
-import si.fri.ais.spec.core.models.Spec.ProcessingStatus;
-import si.fri.ais.spec.core.models.Spec.Status;
 import si.fri.ais.spec.core.models.SpecSyncResult;
 import si.fri.ais.spec.core.ports.outgoing.*;
 
@@ -29,106 +27,132 @@ import si.fri.ais.spec.core.ports.outgoing.*;
 @ApplicationScoped
 @RequiredArgsConstructor
 class SpecSynchronizer {
-  private final DocumentProcessor processor;
+  private final FileProcessor processor;
   private final SpecProviders providers;
   private final SpecRepository specs;
+  private final SpecSyncResultMapper resultMapper;
+  private final SpecProcessingStageMapper stageMapper;
 
-  /**
-   * Discovers the source, applies move/change/delete phases, retries remaining work and returns
-   * changed Specs.
-   */
-  public SpecSyncResult process(SpecSource source) {
+  /** Applies one provider batch and returns the outcomes for its processed items. */
+  public SpecSyncResult process(SpecSource source, SpecProvider provider, SpecSyncEvent batch) {
+    List<SpecSyncEvent.Change> discovered = batch.changes();
     SpecIndex existing = new SpecIndex(specs.identifiers(source.getId()));
-    List<RemoteSpec> discovered = providers.get(source.getType()).discover(source);
-    ArrayList<Spec> updates = new ArrayList<>();
+    List<SpecSyncResult.Change> changes = new ArrayList<>();
     // TODO step should be added to normalize RemoteSpec changes (like A modify A->B and B->C
-    // modify(C) moves should be minimized to move(A,C) so no duplicate external ids could be
-    // present in the index and there is no issue with the changes being applied in the wrong order
-    updates.addAll(processMoved(source, discovered, existing));
-    // TODO check modified
-    updates.addAll(processModified(source, discovered, existing));
-    updates.addAll(processDeleted(discovered, existing));
-    // TODO check this
-    updates.addAll(processNotSucceeded(source));
-    updates.forEach(spec -> {
-      spec.setStatus(Status.UP_TO_DATE);
-      specs.update(spec);
-    });
-    // TODO add method to formulate the correct
-    return SpecSyncResult.builder().source(source).specs(updates).build();
+    //  modify(C) moves should be minimized to move(A,C) so no duplicate external ids could be
+    //  present in the index and there is no issue with the changes being applied in the wrong order
+    // The provider supplies normalized changes within each batch.
+    processMoved(source, provider, discovered, existing, changes);
+    processModified(source, provider, discovered, existing, changes);
+    List<SpecProcessingStage> deleted = processDeleted(discovered, existing);
+    deleted.forEach(
+        spec -> changes.add(resultMapper.change(spec, SpecSyncResult.Change.Outcome.SUCCESS)));
+    return complete(source, changes);
+  }
+
+  /** Reports a failure that prevented a batch from being processed. */
+  SpecSyncResult failureBeforeProcessing(SpecSource source) {
+    return resultMapper.result(source, List.of(), SpecSyncResult.Outcome.FAILURE);
   }
 
   /** Persists moved item metadata, then reads and converts each moved item's current content. */
-  private List<Spec> processMoved(
-      SpecSource source, List<RemoteSpec> discovered, SpecIndex existing) {
-    SpecProvider provider = providers.get(source.getType());
-    List<Spec> moved =
+  private void processMoved(
+      SpecSource source,
+      SpecProvider provider,
+      List<SpecSyncEvent.Change> discovered,
+      SpecIndex existing,
+      List<SpecSyncResult.Change> changes) {
+    List<SpecProcessingStage> moved =
         discovered.stream()
-            .filter(item -> item.status() == RemoteSpec.Status.MOVED)
-            .toList()
-            .stream()
+            .filter(item -> item.event() == SpecProcessingEvent.MOVED)
             .map(remote -> resolveMovedSpec(source, remote, existing))
             .toList();
-    moved.forEach(spec -> {
-      specs.update(spec);
-      processContent(source, provider, spec);
-    });
-    return moved;
+    processDiscovered(source, provider, moved, changes);
   }
 
   /** Persists new or modified item metadata before reading and converting its content. */
-  private List<Spec> processModified(
-      SpecSource source, List<RemoteSpec> discovered, SpecIndex existing) {
-    SpecProvider provider = providers.get(source.getType());
-    List<Spec> modified = specsToUpdate(source, discovered, existing);
-    modified.forEach(spec -> {
-      specs.update(spec);
-      processContent(source, provider, spec);
-    });
-    return modified;
+  private void processModified(
+      SpecSource source,
+      SpecProvider provider,
+      List<SpecSyncEvent.Change> discovered,
+      SpecIndex existing,
+      List<SpecSyncResult.Change> changes) {
+    List<SpecProcessingStage> modified = specsToUpdate(source, discovered, existing);
+    processDiscovered(source, provider, modified, changes);
+  }
+
+  private void processDiscovered(
+      SpecSource source,
+      SpecProvider provider,
+      List<SpecProcessingStage> discovered,
+      List<SpecSyncResult.Change> changes) {
+    for (SpecProcessingStage spec : discovered) {
+      if (spec.getLastProcessingStatus() == Spec.ProcessingStatus.UNPROCESSABLE) {
+        spec.setRevision(null);
+        specs.stage(spec);
+        continue;
+      }
+      changes.add(processChange(source, provider, spec));
+    }
   }
 
   /** Applies confirmed deletions after moves and content changes have been handled. */
-  private List<Spec> processDeleted(List<RemoteSpec> discovered, SpecIndex existing) {
+  private List<SpecProcessingStage> processDeleted(
+      List<SpecSyncEvent.Change> discovered, SpecIndex existing) {
     return discovered.stream()
-        .filter(remote -> remote.status() == RemoteSpec.Status.DELETED)
+        .filter(remote -> remote.event() == SpecProcessingEvent.DELETED)
         .map(remote -> delete(remote, existing))
         .flatMap(Optional::stream)
         .toList();
   }
 
-  /**
-   * Retries pending or failed Specs not already processed from this discovery result. To be done
-   * once all other processing is done.
-   */
-  private List<Spec> processNotSucceeded(SpecSource source) {
+  public SpecSyncResult handleUnprocessed(SpecSource source) {
+    return retry(
+        source,
+        specs.queryUnprocessable(source.getId()).stream().map(stageMapper::fromSpec).toList());
+  }
+
+  public SpecSyncResult recoverFailures(SpecSource source) {
+    return retry(source, specs.getStaged(source.getId()));
+  }
+
+  boolean hasUncommittedWork(SpecSource source) {
+    return !specs.getStaged(source.getId()).isEmpty();
+  }
+
+  private SpecSyncResult retry(SpecSource source, List<SpecProcessingStage> candidates) {
+    if (candidates.isEmpty()) {
+      return resultMapper.result(source, List.of());
+    }
     SpecProvider provider = providers.get(source.getType());
-    List<Spec> unsuccessful =
-        specs
-            .queryByProcessingStatus(
-                SpecRepository.ProcessingStatusQuery.builder()
-                    .specSourceId(source.getId())
-                    .processingStatuses(
-                        List.of(
-                            ProcessingStatus.PENDING,
-                            ProcessingStatus.FAILED,
-                            ProcessingStatus.UNPROCESSABLE))
-                    .build())
-            .stream()
-            // NOTE: UP_TO_DATE means that the spec has not yet been synced in this cycle - it is
-            // the only status that gets persisted at the end of the sync
-            .filter(spec -> Status.UP_TO_DATE.equals(spec.getStatus()))
-            .toList();
-    unsuccessful.forEach(spec -> processContent(source, provider, spec));
-    return unsuccessful;
+    List<SpecSyncResult.Change> changes = new ArrayList<>();
+    for (SpecProcessingStage spec : candidates) {
+      if (spec.getLastProcessingEvent() == SpecProcessingEvent.DELETED) {
+        continue;
+      }
+      spec.setRevision(null);
+      changes.add(resultMapper.change(spec, processContent(source, provider, spec)));
+    }
+    return complete(source, changes);
+  }
+
+  private SpecSyncResult complete(SpecSource source, List<SpecSyncResult.Change> changes) {
+    SpecSyncResult result = resultMapper.result(source, changes);
+    if (result.status() == SpecSyncResult.Outcome.FAILURE
+        || result.status() == SpecSyncResult.Outcome.PARTIAL_FAILURE) {
+      return result;
+    }
+    specs.commitSnapshot(source.getId());
+    return result;
   }
 
   /** Builds the NEW, UPDATED or REINTEGRATED Specs represented by modified discovery records. */
-  private List<Spec> specsToUpdate(
-      SpecSource source, List<RemoteSpec> discovered, SpecIndex existing) {
+  private List<SpecProcessingStage> specsToUpdate(
+      SpecSource source, List<SpecSyncEvent.Change> discovered, SpecIndex existing) {
 
     return discovered.stream()
-        .filter(item -> item.status() == RemoteSpec.Status.MODIFIED)
+        .filter(item ->
+            item.event() == SpecProcessingEvent.NEW || item.event() == SpecProcessingEvent.UPDATED)
         .map(remote -> resolveModified(source, remote, existing))
         .toList();
   }
@@ -137,93 +161,92 @@ class SpecSynchronizer {
    * Finds a moved Spec by its previous key or content hash, or creates a new Spec at the target
    * key.
    */
-  private Spec resolveMovedSpec(SpecSource source, RemoteSpec remote, SpecIndex existing) {
-    Optional<Spec> sourceSpec =
-        existing.byExternalId(remote.movedFrom()).flatMap(ids -> specs.get(ids.id()));
-    Optional<Spec> targetSpec =
-        existing.byExternalId(remote.movedTo()).flatMap(ids -> specs.get(ids.id()));
+  private SpecProcessingStage resolveMovedSpec(
+      SpecSource source, SpecSyncEvent.Change remote, SpecIndex existing) {
+    Optional<SpecProcessingStage> sourceSpec =
+        existing.byExternalId(remote.movedFrom()).flatMap(ids -> processingStage(ids.id()));
+    Optional<SpecProcessingStage> targetSpec =
+        existing.byExternalId(remote.movedTo()).flatMap(ids -> processingStage(ids.id()));
 
     // TODO to avoid duplicated external ids, we should see either source and target exist (if both
     // exist we delete source and UPDATE target)...
     if (sourceSpec.isPresent() && targetSpec.isPresent()) {
-      var spec = sourceSpec.get();
-      spec.setStatus(Status.DELETED);
+      SpecProcessingStage spec = sourceSpec.get();
+      spec.setLastProcessingEvent(SpecProcessingEvent.DELETED);
       spec.setDeleted(true);
-      spec.setProcessingStatus(ProcessingStatus.DONE);
-      specs.update(spec);
+      spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
+      spec.setRevision(null);
+      specs.stage(spec);
       // TODO moved Target should be handled here -> also why is there
     }
 
     // TODO rewrite so to avoid ternary operator
     return (targetSpec.isPresent() ? targetSpec : sourceSpec)
         .map(spec -> {
-          spec.setExternalId(remote.movedTo());
-          spec.setExternalHash(remote.externalHash());
-          if (remote.fileName() != null) spec.setFileName(remote.fileName());
-          spec.setUpdatedAt(remote.updatedAt());
-          spec.setStatus(
-              spec.isDeleted() || spec.getStatus() == Status.DELETED
-                  ? Status.REINTEGRATED
-                  : Status.MOVED);
-          spec.setDeleted(false);
-          spec.setProcessingStatus(ProcessingStatus.PENDING);
+          spec.getRemote().setExternalId(remote.movedTo());
+          spec.getRemote().setExternalHash(remote.externalHash());
+          spec.getRemote().setUpdatedAt(remote.updatedAt());
+          spec.setLastProcessingEvent(
+              spec.isDeleted() || spec.getLastProcessingEvent() == SpecProcessingEvent.DELETED
+                  ? SpecProcessingEvent.REINTEGRATED
+                  : SpecProcessingEvent.MOVED);
           return spec;
         })
         .orElseGet(() ->
-            Spec.builder()
+            SpecProcessingStage.builder()
                 .id(UUID.randomUUID())
                 .sourceId(source.getId())
-                .externalId(remote.movedTo())
-                .externalHash(remote.externalHash())
-                .fileName(remote.fileName())
-                .updatedAt(remote.updatedAt())
-                .status(Status.NEW)
-                .processingStatus(ProcessingStatus.PENDING)
+                .remote(
+                    Spec.Remote.builder()
+                        .externalId(remote.movedTo())
+                        .externalHash(remote.externalHash())
+                        .updatedAt(remote.updatedAt())
+                        .build())
+                .lastProcessingEvent(SpecProcessingEvent.NEW)
+                .lastProcessingStatus(Spec.ProcessingStatus.PENDING)
                 .build());
-  }
-
-  /** Returns the current source key, falling back to externalId for providers without movedTo. */
-  private String targetExternalId(RemoteSpec remote) {
-    return ofNullable(remote.movedTo()).orElse(remote.externalId());
   }
 
   /**
    * Resolves a modified record by external key or hash and updates its pending metadata in place.
    */
-  private Spec resolveModified(SpecSource source, RemoteSpec remote, SpecIndex existing) {
+  private SpecProcessingStage resolveModified(
+      SpecSource source, SpecSyncEvent.Change remote, SpecIndex existing) {
     // Try resolving by external id
-    Optional<Spec> byId = resolveModifiedById(remote, existing);
+    Optional<SpecProcessingStage> byId = resolveModifiedById(remote, existing);
     if (byId.isPresent()) return byId.get();
 
     // Try matching hash (spec implicitly moved)
-    var byHash = resolveModifiedByHash(remote, existing);
-    if (byHash.isPresent()) return byHash.get();
+    if (remote.event() == SpecProcessingEvent.UPDATED) {
+      Optional<SpecProcessingStage> byHash = resolveModifiedByHash(remote, existing);
+      if (byHash.isPresent()) return byHash.get();
+    }
 
     // No match create new
-    return Spec.builder()
+    return SpecProcessingStage.builder()
         .id(UUID.randomUUID())
         .sourceId(source.getId())
-        .externalId(remote.externalId())
-        .externalHash(remote.externalHash())
-        .fileName(remote.fileName())
-        .updatedAt(remote.updatedAt())
-        .metadata(remote.externalId())
-        .status(Status.NEW)
-        .processingStatus(ProcessingStatus.PENDING)
+        .remote(
+            Spec.Remote.builder()
+                .externalId(remote.externalId())
+                .externalHash(remote.externalHash())
+                .updatedAt(remote.updatedAt())
+                .metadata(remote.externalId())
+                .build())
+        .lastProcessingEvent(SpecProcessingEvent.NEW)
+        .lastProcessingStatus(Spec.ProcessingStatus.PENDING)
         .build();
   }
 
-  Optional<Spec> resolveModifiedById(RemoteSpec remote, SpecIndex index) {
+  Optional<SpecProcessingStage> resolveModifiedById(SpecSyncEvent.Change remote, SpecIndex index) {
     return index
         .byExternalId(remote.externalId())
-        .flatMap(ids -> specs.get(ids.id()))
+        .flatMap(ids -> processingStage(ids.id()))
         .map(spec -> {
-          spec.setStatus(spec.isDeleted() ? Status.REINTEGRATED : Status.UPDATED);
-          spec.setDeleted(false);
-          ofNullable(remote.externalHash()).ifPresent(spec::setExternalHash);
-          ofNullable(remote.fileName()).ifPresent(spec::setFileName);
-          spec.setUpdatedAt(remote.updatedAt());
-          spec.setProcessingStatus(ProcessingStatus.PENDING);
+          spec.setLastProcessingEvent(
+              spec.isDeleted() ? SpecProcessingEvent.REINTEGRATED : SpecProcessingEvent.UPDATED);
+          ofNullable(remote.externalHash()).ifPresent(spec.getRemote()::setExternalHash);
+          spec.getRemote().setUpdatedAt(remote.updatedAt());
           return spec;
         });
   }
@@ -232,7 +255,8 @@ class SpecSynchronizer {
    * If there is a singular spec that matches the hash returns it, else rss eturns an empty
    * optional.
    */
-  private Optional<Spec> resolveModifiedByHash(RemoteSpec remote, SpecIndex index) {
+  private Optional<SpecProcessingStage> resolveModifiedByHash(
+      SpecSyncEvent.Change remote, SpecIndex index) {
     List<SpecIdentifiers> hits = index.byExternalHash(remote.externalHash());
     if (hits.isEmpty()) {
       return Optional.empty();
@@ -247,18 +271,15 @@ class SpecSynchronizer {
     return hits.stream()
         .findFirst()
         .map(SpecIdentifiers::id)
-        .flatMap(specs::get)
+        .flatMap(this::processingStage)
         .map(spec -> {
-          spec.setExternalId(remote.movedTo());
-          spec.setExternalHash(remote.externalHash());
-          if (remote.fileName() != null) spec.setFileName(remote.fileName());
-          spec.setUpdatedAt(remote.updatedAt());
-          spec.setStatus(
-              spec.isDeleted() || spec.getStatus() == Status.DELETED
-                  ? Status.REINTEGRATED
-                  : Status.MOVED);
-          spec.setDeleted(false);
-          spec.setProcessingStatus(ProcessingStatus.PENDING);
+          spec.getRemote().setExternalId(remote.externalId());
+          spec.getRemote().setExternalHash(remote.externalHash());
+          spec.getRemote().setUpdatedAt(remote.updatedAt());
+          spec.setLastProcessingEvent(
+              spec.isDeleted() || spec.getLastProcessingEvent() == SpecProcessingEvent.DELETED
+                  ? SpecProcessingEvent.REINTEGRATED
+                  : SpecProcessingEvent.MOVED);
           return spec;
         });
   }
@@ -267,86 +288,91 @@ class SpecSynchronizer {
    * Marks an existing item deleted only when the scan confirms deletion and no move/change protects
    * it.
    */
-  private Optional<Spec> delete(RemoteSpec remote, SpecIndex existing) {
+  private Optional<SpecProcessingStage> delete(SpecSyncEvent.Change remote, SpecIndex existing) {
     return existing
         .byExternalId(remote.externalId())
-        .flatMap(x -> specs.get(x.id()))
+        .flatMap(x -> processingStage(x.id()))
         .map(spec -> {
           spec.setDeleted(true);
-          spec.setStatus(Status.DELETED);
-          spec.setProcessingStatus(ProcessingStatus.DONE);
-          specs.update(spec);
+          spec.setLastProcessingEvent(SpecProcessingEvent.DELETED);
+          spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
+          spec.setRevision(null);
+          specs.stage(spec);
           return spec;
         });
   }
 
-  /**
-   * Reads, hashes and converts source content, then publishes the converted bytes or records
-   * failure.
-   */
-  private void processContent(SpecSource source, SpecProvider provider, Spec original) {
+  private SpecSyncResult.Change processChange(
+      SpecSource source, SpecProvider provider, SpecProcessingStage spec) {
+    spec.setLastProcessingStatus(Spec.ProcessingStatus.PENDING);
+    spec.setRevision(null);
+    specs.stage(spec);
+    return resultMapper.change(spec, processContent(source, provider, spec));
+  }
+
+  /** Load an existing stage or map the committed Spec to a new stage in core. */
+  private Optional<SpecProcessingStage> processingStage(UUID specId) {
+    return specs.getStage(specId).or(() -> specs.get(specId).map(stageMapper::fromSpec));
+  }
+
+  /** Reads the source, converts it and stages a publication or records the attempt's failure. */
+  private SpecSyncResult.Change.Outcome processContent(
+      SpecSource source, SpecProvider provider, SpecProcessingStage spec) {
+    Spec.Remote remote = spec.getRemote();
+    Spec.Processed previousPublication = spec.getProcessed();
     try (ResettableFile observed =
-            provider.read(source, original.getExternalId(), original.getUpdatedAt());
-        ResettableTempFile staging = ResettableTempFile.create("spec-content-", ".tmp"); ) {
-      // TODO diffs in metadata should be better handled / there should be an SpecMetadataDiff
-      // update(Spec stored, RemoteSpec remote) diff available)
-      original.setFileName(original.getFileName());
-      original.setDeleted(false);
+        provider.read(source, remote.getExternalId(), remote.getUpdatedAt())) {
 
-      // Verify retrieval
       if (observed == null) {
-        processFailure(original, Status.UNAVAILABLE);
-        return;
+        spec.setLastProcessingStatus(Spec.ProcessingStatus.FAILED);
+        specs.stage(spec);
+        return SpecSyncResult.Change.Outcome.ERROR;
       }
 
-      // Check content hash matches
       String newContentHash = contentHash(observed.openStream());
-      if (Objects.equals(original.getContentHash(), newContentHash)) {
-        original.setStatus(Status.NO_CHANGE);
-        specs.update(original);
-      }
-      original.setContentHash(newContentHash);
+      String oldContentHash = remote.getContentHash();
 
-      // Process original content
-      try (OutputStream destination = Files.newOutputStream(staging.path())) {
-        String format = processor.process(observed.path(), destination);
-        original.setInputFormat(format);
+      if (!Boolean.TRUE.equals(spec.getDeleted()) && newContentHash.equals(oldContentHash)) {
+        spec.setLastProcessingEvent(SpecProcessingEvent.NO_CHANGE);
+        spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
+        specs.stage(spec);
+        return SpecSyncResult.Change.Outcome.SUCCESS;
       }
-      original.setProcessingStatus(ProcessingStatus.DONE);
 
-      // Try dumping staging
-      specs.update(original, staging.openStream());
-    } catch (SpecSourceReadException e) {
-      log.warn(
-          "Could not read spec " + original.getExternalId() + " from source " + source.getId(), e);
-      processFailure(
-          original,
-          e.getCode() == SpecSourceReadException.Code.ACCESS_DENIED
-              ? Status.ACCESS_DENIED
-              : Status.UNAVAILABLE);
+      try (ResettableTempFile staging = ResettableTempFile.create("spec-content-", ".tmp")) {
+        String format;
+        try (OutputStream destination = Files.newOutputStream(staging.path())) {
+          format = processor.process(observed.path(), destination);
+        }
+        spec.setProcessed(
+            Spec.Processed.builder()
+                .contentHash(contentHash(staging.openStream()))
+                .format(format)
+                .build());
+        spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
+        spec.setDeleted(false);
+        try (InputStream publication = staging.openStream()) {
+          remote.setContentHash(newContentHash);
+          specs.stage(spec, publication);
+        } catch (Exception e) {
+          remote.setContentHash(oldContentHash);
+          throw e;
+        }
+      }
+      return SpecSyncResult.Change.Outcome.SUCCESS;
     } catch (DocumentProcessingException e) {
       log.warn("Could not process the document", e);
-      processingUnprocessable(original);
-    } catch (IOException | RuntimeException e) {
+      spec.setLastProcessingStatus(Spec.ProcessingStatus.UNPROCESSABLE);
+      specs.stage(spec);
+      return SpecSyncResult.Change.Outcome.UNPROCESSABLE;
+    } catch (SpecSourceReadException | IOException | RuntimeException e) {
       log.warn(
-          "Could not process spec " + original.getExternalId() + " from source " + source.getId(),
-          e);
-      processFailure(original, Status.UNRESOLVED);
+          "Could not sync spec " + remote.getExternalId() + " from source " + source.getId(), e);
+      spec.setProcessed(previousPublication);
+      spec.setLastProcessingStatus(Spec.ProcessingStatus.FAILED);
+      specs.stage(spec);
+      return SpecSyncResult.Change.Outcome.ERROR;
     }
-  }
-
-  /** Restores the previous publication metadata and records that the current source read failed. */
-  private void processFailure(Spec spec, Status status) {
-    spec.setStatus(status);
-    spec.setProcessingStatus(ProcessingStatus.FAILED);
-    specs.update(spec);
-  }
-
-  /** Restores the previous publication metadata and records that the current source read failed. */
-  private void processingUnprocessable(Spec spec) {
-    spec.setStatus(Status.UNPROCESSABLE);
-    spec.setProcessingStatus(ProcessingStatus.UNPROCESSABLE);
-    specs.update(spec);
   }
 
   /** Computes the SHA-256 hash of the retrieved source file. */
