@@ -47,6 +47,7 @@ public class SpecSourceRepositoryLocalImpl implements SpecSourceRepository {
   private static final String SELECTION_RULES = "selectionRules";
   private static final String STATUS = "status";
   private static final String LAST_SYNC_CURSOR = "lastSyncCursor";
+  private static final String SPECS_DIRECTORY = "specs";
 
   private final ArcadeDbChangelogRepository changelogRepository;
   private final Database database;
@@ -224,7 +225,7 @@ public class SpecSourceRepositoryLocalImpl implements SpecSourceRepository {
           SpecSourceException.Code.WORKSPACE_UNAVAILABLE,
           "Workspace directory unavailable: " + workspaceId);
     }
-    Path specs = workspace.resolve("specs");
+    Path specs = workspace.resolve(SPECS_DIRECTORY);
     if (!Files.notExists(specs, NOFOLLOW_LINKS) && !Files.isDirectory(specs, NOFOLLOW_LINKS)) {
       throw new IOException("Specs path is not a directory: " + specs);
     }

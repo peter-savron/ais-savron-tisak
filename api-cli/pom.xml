@@ -24,6 +24,11 @@
             <scope>runtime</scope>
         </dependency>
         <dependency>
+            <groupId>si.fri.ais</groupId>
+            <artifactId>integrations-local</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-picocli</artifactId>
         </dependency>

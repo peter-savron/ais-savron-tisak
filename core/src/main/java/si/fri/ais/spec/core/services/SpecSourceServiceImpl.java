@@ -97,7 +97,7 @@ public class SpecSourceServiceImpl implements SpecSourceService {
     SpecProvider provider = providers.get(source.getType());
     List<SpecSyncResult> results = new ArrayList<>();
     SpecSyncEvent batch;
-    String cursor = null;
+    String cursor = source.getLastSyncCursor();
     do {
       try {
         batch = provider.discover(source, cursor);

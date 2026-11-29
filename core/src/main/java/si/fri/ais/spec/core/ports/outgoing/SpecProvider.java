@@ -2,7 +2,6 @@ package si.fri.ais.spec.core.ports.outgoing;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
-import java.time.Instant;
 import si.fri.ais.common.core.utils.files.ResettableFile;
 import si.fri.ais.spec.core.exceptions.SpecSourceException;
 import si.fri.ais.spec.core.exceptions.SpecSourceReadException;
@@ -52,18 +51,18 @@ public interface SpecProvider {
   SpecSyncEvent discover(@NotNull SpecSource source, String cursor);
 
   /**
-   * Reads the observed version of the item and, when present, returns its content in a stable file.
-   * Verify the observed timestamp when available before returning. Return empty when no item exists
-   * at the source. Throw a reason-coded read exception for retrieval failures; core marks an empty
-   * result or exception as Spec status UNAVAILABLE.
+   * Reads the item using the cursor supplied to discovery. A null cursor allows a read without a
+   * cursor check, including when retrying an item without discovery. Return null when the item is
+   * absent or throw a reason-coded exception for retrieval failures. Core treats either as
+   * unavailable.
    *
    * @param source authorized source configuration
    * @param externalId source-scoped key used to retrieve the file
-   * @param updatedAt expected upstream modification time, or null if unknown
-   * @return a result the caller must close after use, or empty when the item is absent
+   * @param cursor the discovery input cursor, or null for an unconditional read
+   * @return a result the caller must close after use, or null when the item is absent
    * @throws SpecSourceReadException if retrieval fails, with the reason code and underlying cause
    *     when available
    */
-  ResettableFile read(SpecSource source, String externalId, Instant updatedAt)
+  ResettableFile read(SpecSource source, String externalId, String cursor)
       throws SpecSourceReadException;
 }

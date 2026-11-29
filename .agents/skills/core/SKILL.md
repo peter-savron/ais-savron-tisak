@@ -42,6 +42,8 @@ All authorization is done in the core, so only data required for the read/write 
 
 ## Core implementations
 
+When starting a source sync, pass the source's persisted `lastSyncCursor` to the first discovery call. Pass `null` if the source has no saved cursor.
+
 Assume that all required CDI beans will be provided by the time the application build is triggered. Do not add build properties or profiles to work around missing beans during implementation.
 
 Expose a domain-specific for utils, depending on context it could be either checked or unchecked, use checked Exceptions when caller should be aware that he should handle negative scenarios. Translate underlying I/O failures at the processing boundary and preserve their causes.

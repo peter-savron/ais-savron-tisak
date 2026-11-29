@@ -322,7 +322,7 @@ class SpecSynchronizer {
     Spec.Remote remote = spec.getRemote();
     Spec.Processed previousPublication = spec.getProcessed();
     try (ResettableFile observed =
-        provider.read(source, remote.getExternalId(), remote.getUpdatedAt())) {
+        provider.read(source, remote.getExternalId(), source.getLastSyncCursor())) {
 
       if (observed == null) {
         spec.setLastProcessingStatus(Spec.ProcessingStatus.FAILED);

@@ -92,6 +92,11 @@
                 <artifactId>integration-local-storage</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <dependency>
+                <groupId>si.fri.ais</groupId>
+                <artifactId>integrations-local</artifactId>
+                <version>${project.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
     <build>
@@ -138,6 +143,7 @@
     <modules>
         <module>core</module>
         <module>integration-local-storage</module>
+        <module>integrations-local</module>
         <module>api-cli</module>
     </modules>
 </project>
