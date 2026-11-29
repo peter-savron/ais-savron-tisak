@@ -113,6 +113,7 @@ class SpecSynchronizer {
   }
 
   public SpecSyncResult recoverFailures(SpecSource source) {
+    // TODO it should reissue discover call also, it should read from Staged, orElse create the new
     return retry(source, specs.getStaged(source.getId()));
   }
 
@@ -331,6 +332,7 @@ class SpecSynchronizer {
 
       String newContentHash = contentHash(observed.openStream());
       String oldContentHash = remote.getContentHash();
+      Boolean wasDeleted = spec.getDeleted();
 
       if (!Boolean.TRUE.equals(spec.getDeleted()) && newContentHash.equals(oldContentHash)) {
         spec.setLastProcessingEvent(SpecProcessingEvent.NO_CHANGE);
@@ -350,11 +352,12 @@ class SpecSynchronizer {
                 .format(format)
                 .build());
         spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
-        spec.setDeleted(false);
         try (InputStream publication = staging.openStream()) {
           remote.setContentHash(newContentHash);
+          spec.setDeleted(false);
           specs.stage(spec, publication);
         } catch (Exception e) {
+          spec.setDeleted(wasDeleted);
           remote.setContentHash(oldContentHash);
           throw e;
         }

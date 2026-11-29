@@ -27,7 +27,7 @@ public class FileProcessorImpl implements FileProcessor {
               .max(Comparator.comparingInt(Converter::priority))
               .orElseThrow(() -> new DocumentProcessingException("Unsupported format " + mime));
       BufferedOutputStream buffered = new BufferedOutputStream(destination);
-      String format = converter.convert(file, buffered);
+      String format = converter.convert(file, mime, buffered);
       buffered.flush();
       return format;
     } catch (IOException e) {
