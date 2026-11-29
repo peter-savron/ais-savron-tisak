@@ -15,26 +15,6 @@ The [spec-source CLI](../api/cli/SpecSource.md) exposes source management and sy
 
 The Spec status records the sync outcome. `UP_TO_DATE` means processing succeeded. Empty reads and read or processing exceptions set status `UNAVAILABLE` and processing status `FAILED`; a retained active RawSpec remains available. An upstream deletion record sets status `DELETED` and processing status `UNAVAILABLE`. `EXCLUDED`, `ACCESS_DENIED` and `UNRESOLVED` report source outcomes. Successfully processed `NEW`, `UPDATED`, `MOVED` and `REINTEGRATED` Specs become `UP_TO_DATE`.
 
-### SpecDiff
-
-| Field | Required | Meaning |
-| --- | --- | --- |
-| Base published at | Yes | Publication timestamp of version A. |
-| Target published at | Yes | Publication timestamp of version B. |
-| Edits | Yes | Non-overlapping line edits in file order. Omit unchanged lines and context. Identical content yields an empty list. |
-| Potentially stale | Yes | Whether the source was syncing in the same snapshot. |
-
-### LineEdit
-
-| Field | Required | Meaning |
-| --- | --- | --- |
-| Base offset | Yes | Number of lines before the edit in the base revision. |
-| Target offset | Yes | Number of lines before the edit in the target revision. |
-| Base lines | Yes | Removed or replaced lines. Empty for insertion. |
-| Target lines | Yes | Inserted or replacement lines. Empty for deletion. |
-
-A replacement has lines on both sides. Offsets count from zero. An insertion before the first line has a base offset of zero. An insertion after the last line has a base offset equal to the base line count. Preserve line endings where present so a change to the final newline can be represented.
-
 ## Operations
 
 | Operation | Contract |
@@ -48,7 +28,7 @@ A replacement has lines on both sides. Offsets count from zero. An insertion bef
 
 For LOCAL_FILES, confirmed absence and confirmed exclusion by ignore rules both soft-delete the publication. Record the distinct status and physically remove its published working file. A selected file returning at the same source-relative path reuses the Spec UUID, including after an ignore rule is lifted. For an active publication, core compares the currently published normalized text with the new normalized output to determine whether the text changed; identical text needs only a metadata update. A soft-deleted publication stays hidden until a successful sync republishes it. A failed sync of a selected Spec leaves its previous active publication available. After a root replacement, reconcile against the new scope and retire publications confirmed removed. A read error, access denial or incomplete discovery alone cannot establish removal. A soft-deleted publication is absent from normal get, list, history and diff operations, including lookup by a known UUID. Retain source/workspace provenance for authorization and later sync reconciliation.
 
-Core decides when to publish, retire or reactivate a publication during synchronization. Storage computes each requested diff from the committed normalized texts and returns it to core. Core uses opaque revision IDs and makes the authorization and visibility decisions.
+Core decides when to publish, retire or reactivate a publication during synchronization. Storage resolves the two committed Spec snapshots through their linked history and returns the base values of fields that differ. See [SpecDiff](Spec.md#specdiff). Core uses opaque revision IDs and makes the authorization and visibility decisions.
 
 ## Reads and writes during sync
 

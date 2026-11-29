@@ -26,6 +26,29 @@ public interface SpecSourceService {
     void update(@Valid @NotNull SpecSourceUpdate input);
     void delete(@Valid @NotNull SpecSourceContext context);
 
-    SpecSyncResult sync(@Valid @NotNull SpecSourceContext context);
+    /**
+     * Returns one result per attempted discovery batch in order. Stops after a failed or
+     * partially failed batch. A discovery error adds a failure result with no changes.
+     *
+     * @throws si.fri.ais.spec.core.exceptions.SpecSourceException with code UNCOMMITTED_WORK
+     *     if pending or failed staged items must be resolved before starting discovery
+     */
+    List<SpecSyncResult> sync(@Valid @NotNull SpecSourceContext context);
+
+    /**
+     * Retry unprocessable items for the selected source without discovery.
+     * Returns the attempted items and their outcomes. Uses the same source claim as sync.
+     *
+     * @throws si.fri.ais.spec.core.exceptions.SpecSourceException if the source or workspace is
+     *     unavailable or the source is busy
+     */
+    SpecSyncResult handleUnprocessed(@Valid @NotNull SpecSourceContext context);
+
+    /**
+     * Retry failed items from the source's uncommitted sync changes without discovery.
+     * Commit the staged snapshot once all outstanding items are resolved.
+     */
+    SpecSyncResult recoverFailures(@Valid @NotNull SpecSourceContext context);
+
     List<Spec> items(@Valid @NotNull SpecSourceContext context);
 }

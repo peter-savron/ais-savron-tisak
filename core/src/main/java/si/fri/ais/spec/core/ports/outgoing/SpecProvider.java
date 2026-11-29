@@ -1,13 +1,14 @@
 package si.fri.ais.spec.core.ports.outgoing;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import java.util.List;
 import si.fri.ais.common.core.utils.files.ResettableFile;
 import si.fri.ais.spec.core.exceptions.SpecSourceException;
 import si.fri.ais.spec.core.exceptions.SpecSourceReadException;
 import si.fri.ais.spec.core.exceptions.SpecSourceValidationException;
-import si.fri.ais.spec.core.models.RemoteSpec;
 import si.fri.ais.spec.core.models.SpecSource;
+import si.fri.ais.spec.core.models.SpecSyncEvent;
 
 /**
  * Interprets a source configuration, discovers upstream items and reads their content. Register
@@ -33,21 +34,22 @@ public interface SpecProvider {
    * @throws SpecSourceValidationException with the field path and reason for each detected
    *     violation
    */
-  void validate(SpecSource source);
+  void validate(@NotNull SpecSource source);
 
   /**
-   * Applies the current selection and returns a complete scan of upstream items, including
-   * unchanged items, move records and deletion records. Mark content changes as MODIFIED and
-   * provide movedFrom/movedTo when the provider can identify the previous and current keys. Return
-   * the scan only after the entire configured selection was scanned successfully. Throw when any
-   * issue prevents a complete result.
+   * Returns one batch of changes for the current selection. Successive batches must describe the
+   * same discovery scan. When another batch follows, set {@code hasNext} and return a continuation
+   * cursor that has not been used in this scan. Report deletions only when the scan confirms
+   * absence.
    *
    * @param source authorized source configuration
-   * @return all remote facts, move records and deletion records, or empty when selection is empty
-   * @throws SpecSourceException with code DISCOVERY_FAILED when a complete scan cannot be returned
+   * @param cursor the opaque cursor returned by the previous batch, or null to start a scan
+   * @return a batch for the supplied source, with an empty final batch when there are no changes
+   * @throws SpecSourceException with code DISCOVERY_FAILED when discovery cannot be completed
    */
-  // TODO expand model to permit hasNext - cursor usage for batching and incremental sync
-  List<RemoteSpec> discover(SpecSource source);
+  @NotNull
+  @Valid
+  SpecSyncEvent discover(@NotNull SpecSource source, String cursor);
 
   /**
    * Reads the observed version of the item and, when present, returns its content in a stable file.

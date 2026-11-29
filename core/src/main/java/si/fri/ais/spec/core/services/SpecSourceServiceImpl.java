@@ -2,12 +2,12 @@ package si.fri.ais.spec.core.services;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.*;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.jbosslog.JBossLog;
+import si.fri.ais.spec.core.exceptions.SpecSourceBusyException;
 import si.fri.ais.spec.core.exceptions.SpecSourceException;
-import si.fri.ais.spec.core.exceptions.SpecSourceException.Code;
 import si.fri.ais.spec.core.models.*;
-import si.fri.ais.spec.core.models.SpecSource.SyncEndState;
 import si.fri.ais.spec.core.models.SpecSyncResult;
 import si.fri.ais.spec.core.models.commands.*;
 import si.fri.ais.spec.core.ports.outgoing.*;
@@ -37,7 +37,8 @@ public class SpecSourceServiceImpl implements SpecSourceService {
   public SpecSource create(WorkspaceContext context, SpecSourceCreate input) {
     users
         .getUser(context.userId())
-        .orElseThrow(() -> new SpecSourceException(Code.USER_UNAVAILABLE, "User unavailable"));
+        .orElseThrow(() ->
+            new SpecSourceException(SpecSourceException.Code.USER_UNAVAILABLE, "User unavailable"));
     var source =
         SpecSource.builder()
             .workspaceId(requireWorkspace(context))
@@ -46,7 +47,7 @@ public class SpecSourceServiceImpl implements SpecSourceService {
             .type(input.getType())
             .status(SpecSource.Status.ACTIVE)
             .root(input.getRoot())
-            .subfolder(input.getSubfolder())
+            .partition(input.getSubfolder())
             .selectionRules(List.copyOf(input.getSelectionRules()))
             .build();
     providers.get(source.getType()).validate(source);
@@ -69,8 +70,8 @@ public class SpecSourceServiceImpl implements SpecSourceService {
   public void update(SpecSourceUpdate input) {
     SpecSource specSource = requireActiveSource(input.getContext());
     Optional.ofNullable(input.getRoot()).ifPresent(specSource::setRoot);
-    Optional.ofNullable(input.getSubfolder()).ifPresent(specSource::setSubfolder);
-    if (input.isClearSubfolder()) specSource.setSubfolder(null);
+    Optional.ofNullable(input.getSubfolder()).ifPresent(specSource::setPartition);
+    if (input.isClearSubfolder()) specSource.setPartition(null);
     Optional.ofNullable(input.getSelectionRules())
         .map(List::copyOf)
         .ifPresent(specSource::setSelectionRules);
@@ -83,13 +84,59 @@ public class SpecSourceServiceImpl implements SpecSourceService {
     sources.delete(specSource.getId());
   }
 
-  public SpecSyncResult sync(SpecSourceContext context) {
+  public List<SpecSyncResult> sync(SpecSourceContext context) {
+    return synchronize(context, this::syncBatches);
+  }
+
+  private List<SpecSyncResult> syncBatches(SpecSource source) {
+    if (synchronizer.hasUncommittedWork(source)) {
+      throw new SpecSourceException(
+          SpecSourceException.Code.UNCOMMITTED_WORK,
+          "Resolve pending or failed staged items before starting a new sync");
+    }
+    SpecProvider provider = providers.get(source.getType());
+    List<SpecSyncResult> results = new ArrayList<>();
+    SpecSyncEvent batch;
+    String cursor = null;
+    do {
+      try {
+        batch = provider.discover(source, cursor);
+      } catch (RuntimeException e) {
+        log.warn("Discovery failed for source " + source.getId(), e);
+        results.add(synchronizer.failureBeforeProcessing(source));
+        break;
+      }
+
+      SpecSyncResult result = synchronizer.process(source, provider, batch);
+      results.add(result);
+      if (!result.status().isSuccess()) {
+        break;
+      }
+      cursor = batch.cursor();
+      source.setLastSyncCursor(cursor);
+      sources.update(source);
+    } while (batch.hasNext());
+    return List.copyOf(results);
+  }
+
+  public SpecSyncResult handleUnprocessed(SpecSourceContext context) {
+    return synchronize(context, synchronizer::handleUnprocessed);
+  }
+
+  public SpecSyncResult recoverFailures(SpecSourceContext context) {
+    return synchronize(context, synchronizer::recoverFailures);
+  }
+
+  /** Handles locking of SpecSource for synchronization. */
+  private <T> T synchronize(SpecSourceContext context, Function<SpecSource, T> operation) {
     SpecSource specSource = requireActiveSource(context);
+    if (specSource.getStatus() != SpecSource.Status.ACTIVE) {
+      throw new SpecSourceBusyException("Source is not active");
+    }
     specSource.setStatus(SpecSource.Status.SYNCING);
     sources.update(specSource);
     try {
-      var result = synchronizer.process(specSource);
-      specSource.setLastSyncResult(syncEndState(result));
+      T result = operation.apply(specSource);
       specSource.setStatus(SpecSource.Status.ACTIVE);
       sources.update(specSource);
       return result;
@@ -102,19 +149,6 @@ public class SpecSourceServiceImpl implements SpecSourceService {
       }
       throw e;
     }
-  }
-
-  private SyncEndState syncEndState(SpecSyncResult result) {
-    if (result.specs().stream()
-        .anyMatch(original -> original.getProcessingStatus() == Spec.ProcessingStatus.FAILED)) {
-      return SyncEndState.PARTIAL_FAILURE;
-    }
-    if (result.specs().stream()
-        .anyMatch(
-            original -> original.getProcessingStatus() == Spec.ProcessingStatus.UNPROCESSABLE)) {
-      return SyncEndState.SUCCESS_UNPROCESSABLE_DOCS;
-    }
-    return SyncEndState.SUCCESS;
   }
 
   public List<Spec> items(SpecSourceContext context) {
@@ -131,8 +165,9 @@ public class SpecSourceServiceImpl implements SpecSourceService {
 
   private UUID requireWorkspace(WorkspaceContext context) {
     return workspace(context)
-        .orElseThrow(
-            () -> new SpecSourceException(Code.WORKSPACE_UNAVAILABLE, "Workspace unavailable"));
+        .orElseThrow(() ->
+            new SpecSourceException(
+                SpecSourceException.Code.WORKSPACE_UNAVAILABLE, "Workspace unavailable"));
   }
 
   private SpecSource requireActiveSource(SpecSourceContext context) {
@@ -140,6 +175,8 @@ public class SpecSourceServiceImpl implements SpecSourceService {
     return sources
         .source(context.sourceId())
         .filter(source -> context.workspaceId().equals(source.getWorkspaceId()))
-        .orElseThrow(() -> new SpecSourceException(Code.SOURCE_UNAVAILABLE, "Source unavailable"));
+        .orElseThrow(() ->
+            new SpecSourceException(
+                SpecSourceException.Code.SOURCE_UNAVAILABLE, "Source unavailable"));
   }
 }
