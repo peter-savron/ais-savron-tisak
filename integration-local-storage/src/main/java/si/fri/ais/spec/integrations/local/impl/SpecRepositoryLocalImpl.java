@@ -24,7 +24,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
@@ -178,8 +178,7 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
           try (Git git =
               openSourceGit(queries.workspaceId(spec.getSourceId()), spec.getSourceId())) {
             Optional<ObjectLoader> blob =
-                findBlob(
-                    git, ObjectId.fromString(processed.getRevision()), processed.getFileName());
+                findBlob(git, ObjectId.fromString(spec.getRevision()), processed.getFileName());
             return blob.isEmpty()
                 ? Optional.empty()
                 : Optional.of(new ByteArrayInputStream(blob.orElseThrow().getBytes()));
@@ -201,7 +200,8 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     storeStage(stage, null);
   }
 
-  // TODO: Reconcile the Git index and working file when a metadata-only stage supersedes staged content.
+  // TODO: Reconcile the Git index and working file when a metadata-only stage supersedes staged
+  // content.
   /** Stores the candidate and its optional replacement publication. */
   private void storeStage(SpecProcessingStage stage, InputStream content) {
     try (SpecLockRegistry.Scope specLock = stageLocks.acquire(stage.getId(), lock -> lock)) {
@@ -411,33 +411,32 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     return entry;
   }
 
-  // TODO: Coordinate stage selection with concurrent staging so every candidate is validated before publication.
-  // TODO: Distinguish a fresh empty sync, which needs a commit, from a retry of an already published sync.
+  // TODO: Coordinate stage selection with concurrent staging so every candidate is validated before
+  // publication.
+  // TODO: Distinguish a fresh empty sync, which needs a commit, from a retry of an already
+  // published sync.
   /** {@inheritDoc} */
   @Override
-  public void commitSnapshot(UUID sourceId) {
+  public void commitSync(UUID sourceId) {
     try {
-      List<UUID> stageIds =
-          queries.records(SpecArcadeDbValues.STAGE_TYPE, sourceId).stream()
-              .map(record -> UUID.fromString(record.getString(SpecArcadeDbValues.ID)))
-              .sorted()
+      List<Document> stageRecords = queries.records(SpecArcadeDbValues.STAGE_TYPE, sourceId);
+      List<SpecProcessingStage> stages =
+          stageRecords.stream()
+              .map(vertexMapper::readStage)
+              .sorted(Comparator.comparing(SpecProcessingStage::getId))
               .toList();
-      List<SpecLockRegistry.Scope> specLocks = new ArrayList<>(stageIds.size());
+      List<SpecLockRegistry.Scope> specLocks = new ArrayList<>(stages.size());
       try (Git git = openSourceGit(queries.workspaceId(sourceId), sourceId)) {
-        for (UUID stageId : stageIds) {
-          specLocks.add(stageLocks.acquire(stageId, lock -> lock));
+        for (SpecProcessingStage stage : stages) {
+          specLocks.add(stageLocks.acquire(stage.getId(), lock -> lock));
         }
         database.transaction(
             () -> {
               queries.requireSyncing(sourceId);
-              List<Document> stages =
-                  stageIds.stream()
-                      .flatMap(
-                          stageId -> queries.find(SpecArcadeDbValues.STAGE_TYPE, stageId).stream())
-                      .toList();
               if (!stages.isEmpty()) {
                 try {
                   publish(git, sourceId, stages);
+                  stageRecords.forEach(database::deleteRecord);
                 } catch (IOException failure) {
                   throw new UncheckedIOException(failure);
                 }
@@ -445,7 +444,7 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
             },
             false,
             1);
-        if (!stageIds.isEmpty()) {
+        if (!stages.isEmpty()) {
           warnIfGitDirty(git, sourceId);
         }
       } finally {
@@ -473,61 +472,84 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     }
   }
 
-  // TODO: Keep the published head unchanged if promotion fails and reuse the prepared commit on retry.
+  // TODO: Keep the published head unchanged if promotion fails and reuse the prepared commit on
+  // retry.
   /** Commits Git first, then promotes every stage in the database transaction. */
-  private void publish(Git git, UUID sourceId, List<Document> stages) throws IOException {
+  private void publish(Git git, UUID sourceId, List<SpecProcessingStage> stages)
+      throws IOException {
+    // Git commit of the chagned files
+    ObjectId revision = commitPublication(git, sourceId, stages);
+    // Sets SpecProcessingStage to Spec
+    stages.forEach(stage -> promotePublication(stage, revision));
+  }
+
+  private void prepareStage(
+      UUID sourceId, SpecProcessingStage stage, DirCache stagedIndex, DirCacheEditor editor) {
+    requireCompleteStage(stage);
+
+    ObjectId blobId = findReplacementBlob(stage, stagedIndex);
+    preparePublication(stage, findPreviousSpec(sourceId, stage.getId()), blobId, editor);
+  }
+
+  private void requireCompleteStage(SpecProcessingStage stage) {
+    if (stage.getLastProcessingStatus() != Spec.ProcessingStatus.DONE
+        && stage.getLastProcessingStatus() != Spec.ProcessingStatus.UNPROCESSABLE) {
+      throw new IllegalStateException("Spec has an incomplete stage: " + stage.getId());
+    }
+  }
+
+  private Spec findPreviousSpec(UUID sourceId, UUID specId) {
+    Spec previous =
+        queries
+            .find(SpecArcadeDbValues.SPEC_TYPE, specId)
+            .map(record -> vertexMapper.readSpec(record.asVertex(), false))
+            .orElse(null);
+    if (previous != null && !sourceId.equals(previous.getSourceId())) {
+      throw new IllegalStateException("Spec belongs to another source: " + specId);
+    }
+    return previous;
+  }
+
+  private ObjectId findReplacementBlob(SpecProcessingStage stage, DirCache stagedIndex) {
+    if (!replacesContent(stage)) {
+      return null;
+    }
+    DirCacheEntry entry = stagedIndex.getEntry(managedName(stage));
+    if (entry == null) {
+      throw new IllegalStateException(
+          "Publication content is missing from the Git index for Spec " + stage.getId());
+    }
+    return entry.getObjectId();
+  }
+
+  private boolean replacesContent(SpecProcessingStage stage) {
+    return stage.getProcessed() != null
+        && stage.getProcessed().getFileName() == null
+        && stage.getLastProcessingStatus() == Spec.ProcessingStatus.DONE
+        && !stage.isDeleted();
+  }
+
+  private ObjectId commitPublication(Git git, UUID sourceId, List<SpecProcessingStage> stages)
+      throws IOException {
     ObjectId parent = git.getRepository().resolve(Constants.HEAD);
     DirCache index = readIndex(git, parent);
+
     DirCacheEditor editor = index.editor();
-    List<SpecProcessingStage> candidates = new ArrayList<>(stages.size());
-    Set<UUID> replacedContent = new HashSet<>();
     DirCache stagedIndex = git.getRepository().readDirCache();
+    stages.forEach(stage -> prepareStage(sourceId, stage, stagedIndex, editor));
+    editor.finish();
+
+    ObjectId revision;
     try (ObjectInserter inserter = git.getRepository().newObjectInserter()) {
-      for (Document document : stages) {
-        SpecProcessingStage stage = vertexMapper.readStage(document);
-        if (stage.getLastProcessingStatus() != Spec.ProcessingStatus.DONE
-            && stage.getLastProcessingStatus() != Spec.ProcessingStatus.UNPROCESSABLE) {
-          throw new IllegalStateException("Spec has an incomplete stage: " + stage.getId());
-        }
-        Spec previous =
-            queries
-                .find(SpecArcadeDbValues.SPEC_TYPE, stage.getId())
-                .map(record -> vertexMapper.readSpec(record.asVertex(), false))
-                .orElse(null);
-        if (previous != null && !sourceId.equals(previous.getSourceId())) {
-          throw new IllegalStateException("Spec belongs to another source: " + stage.getId());
-        }
-        boolean replace =
-            stage.getProcessed() != null
-                && stage.getProcessed().getRevision() == null
-                && stage.getLastProcessingStatus() == Spec.ProcessingStatus.DONE
-                && !stage.isDeleted();
-        ObjectId blobId = null;
-        if (replace) {
-          DirCacheEntry entry = stagedIndex.getEntry(managedName(stage));
-          if (entry == null) {
-            throw new IllegalStateException(
-                "Publication content is missing from the Git index for Spec " + stage.getId());
-          }
-          replacedContent.add(stage.getId());
-          blobId = entry.getObjectId();
-        }
-        preparePublication(stage, previous, blobId, editor);
-        candidates.add(stage);
-      }
-      editor.finish();
-      ObjectId revision =
-          writeCommit(inserter, index, parent, snapshotIdentity(), SNAPSHOT_MESSAGE);
-      advanceHead(git, parent, revision);
-      for (SpecProcessingStage stage : candidates) {
-        stage.setRevision(revision.name());
-        if (replacedContent.contains(stage.getId())) {
-          stage.getProcessed().setRevision(revision.name());
-        }
-        promote(stage);
-      }
-      stages.forEach(database::deleteRecord);
+      revision = writeCommit(inserter, index, parent, snapshotIdentity(), SNAPSHOT_MESSAGE);
     }
+    advanceHead(git, parent, revision);
+    return revision;
+  }
+
+  private void promotePublication(SpecProcessingStage stage, ObjectId revision) {
+    stage.setRevision(revision.name());
+    promote(stage);
   }
 
   /** Selects the managed filename and applies file additions or removals to the candidate tree. */
@@ -539,7 +561,6 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
       if (stage.isDeleted() && previousName != null) {
         editor.add(new DirCacheEditor.DeletePath(previousName));
       }
-      stage.setProcessed(previousPublication);
       return;
     }
 
@@ -637,7 +658,7 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
               if (revision != null) {
                 revisions.add(
                     RawSpecRevision.builder()
-                        .id(revision)
+                        .id(historyCursor(historical))
                         .publishedAt(
                             walk.parseCommit(ObjectId.fromString(revision))
                                 .getCommitterIdent()
@@ -660,14 +681,25 @@ public class SpecRepositoryLocalImpl implements SpecRepository {
     return published(rawId)
         .flatMap(spec -> {
           List<Spec> history =
-              queries.history(spec).stream().filter(queries::isVisiblePublication).toList();
+              queries.history(spec).stream()
+                  .filter(queries::isVisiblePublication)
+                  .filter(item -> item.getRevision() != null)
+                  .toList();
           Optional<Spec> previous =
-              history.stream().filter(item -> base.equals(item.getRevision())).findFirst();
+              history.stream().filter(item -> base.equals(historyCursor(item))).findFirst();
           Optional<Spec> next =
-              history.stream().filter(item -> target.equals(item.getRevision())).findFirst();
+              history.stream().filter(item -> target.equals(historyCursor(item))).findFirst();
           return previous.flatMap(before ->
               next.map(after -> diffMapper.fromStage(before, stageMapper.fromSpec(after))));
         });
+  }
+
+  /**
+   * Identifies a snapshot by the history entry it follows, or by the Spec ID for its first version.
+   */
+  private String historyCursor(Spec snapshot) {
+    UUID historyId = snapshot.getLastDiffId() == null ? snapshot.getId() : snapshot.getLastDiffId();
+    return historyId + "@" + snapshot.getRevision();
   }
 
   /** {@inheritDoc} */

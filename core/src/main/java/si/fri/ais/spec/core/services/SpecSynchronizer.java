@@ -143,7 +143,7 @@ class SpecSynchronizer {
         || result.status() == SpecSyncResult.Outcome.PARTIAL_FAILURE) {
       return result;
     }
-    specs.commitSnapshot(source.getId());
+    specs.commitSync(source.getId());
     return result;
   }
 
@@ -172,12 +172,7 @@ class SpecSynchronizer {
     // TODO to avoid duplicated external ids, we should see either source and target exist (if both
     // exist we delete source and UPDATE target)...
     if (sourceSpec.isPresent() && targetSpec.isPresent()) {
-      SpecProcessingStage spec = sourceSpec.get();
-      spec.setLastProcessingEvent(SpecProcessingEvent.DELETED);
-      spec.setDeleted(true);
-      spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
-      spec.setRevision(null);
-      specs.stage(spec);
+      stageDeletion(sourceSpec.get());
       // TODO moved Target should be handled here -> also why is there
     }
 
@@ -293,14 +288,23 @@ class SpecSynchronizer {
     return existing
         .byExternalId(remote.externalId())
         .flatMap(x -> processingStage(x.id()))
-        .map(spec -> {
-          spec.setDeleted(true);
-          spec.setLastProcessingEvent(SpecProcessingEvent.DELETED);
-          spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
-          spec.setRevision(null);
-          specs.stage(spec);
-          return spec;
-        });
+        .map(this::stageDeletion);
+  }
+
+  private SpecProcessingStage stageDeletion(SpecProcessingStage spec) {
+    discardUnpublishedContent(spec);
+    spec.setDeleted(true);
+    spec.setLastProcessingEvent(SpecProcessingEvent.DELETED);
+    spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
+    spec.setRevision(null);
+    specs.stage(spec);
+    return spec;
+  }
+
+  private void discardUnpublishedContent(SpecProcessingStage spec) {
+    if (spec.getProcessed() != null && spec.getProcessed().getFileName() == null) {
+      spec.setProcessed(specs.get(spec.getId()).map(Spec::getProcessed).orElse(null));
+    }
   }
 
   private SpecSyncResult.Change processChange(
@@ -367,7 +371,9 @@ class SpecSynchronizer {
       }
       return SpecSyncResult.Change.Outcome.SUCCESS;
     } catch (DocumentProcessingException e) {
-      log.warnf(e, "Could not process spec %s from source %s", remote.getExternalId(), source.getId());
+      log.warnf(
+          e, "Could not process spec %s from source %s", remote.getExternalId(), source.getId());
+      discardUnpublishedContent(spec);
       spec.setLastProcessingStatus(Spec.ProcessingStatus.UNPROCESSABLE);
       specs.stage(spec);
       return SpecSyncResult.Change.Outcome.UNPROCESSABLE;

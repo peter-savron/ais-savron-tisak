@@ -103,7 +103,7 @@ public class Spec {
     /** Hash of the normalized output bytes. */
     private String contentHash;
 
-    /** Managed filename recorded by storage. */
+    /** Managed filename recorded on publication. Null for a staged replacement. */
     private String fileName;
 
     /** Managed location recorded by storage. */
@@ -111,9 +111,6 @@ public class Spec {
 
     /** MIME type of the normalized output. */
     private String format;
-
-    /** Revision of the last successful publication, retained if a later attempt is unprocessable. */
-    private String revision;
   }
 
 }

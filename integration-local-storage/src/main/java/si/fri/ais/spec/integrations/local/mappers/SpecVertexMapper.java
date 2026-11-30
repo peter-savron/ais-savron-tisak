@@ -123,7 +123,6 @@ public class SpecVertexMapper {
         .fileName((String) fields.get(FILE_NAME))
         .location((String) fields.get(LOCATION))
         .format((String) fields.get(FORMAT))
-        .revision((String) fields.get(SpecArcadeDbValues.REVISION))
         .build();
   }
 
@@ -172,7 +171,6 @@ public class SpecVertexMapper {
     putIfPresent(properties, FILE_NAME, processed.getFileName());
     putIfPresent(properties, LOCATION, processed.getLocation());
     putIfPresent(properties, FORMAT, processed.getFormat());
-    putIfPresent(properties, SpecArcadeDbValues.REVISION, processed.getRevision());
     return properties;
   }
 

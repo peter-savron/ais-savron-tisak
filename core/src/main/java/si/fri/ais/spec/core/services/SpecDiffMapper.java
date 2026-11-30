@@ -47,7 +47,6 @@ public class SpecDiffMapper {
         .fileName(old(before.getFileName(), after == null ? null : after.getFileName()))
         .location(old(before.getLocation(), after == null ? null : after.getLocation()))
         .format(old(before.getFormat(), after == null ? null : after.getFormat()))
-        .revision(old(before.getRevision(), after == null ? null : after.getRevision()))
         .build();
   }
 

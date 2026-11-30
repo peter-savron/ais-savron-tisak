@@ -40,7 +40,6 @@ public class SpecProcessingStageMapper {
                     .fileName(processed.getFileName())
                     .location(processed.getLocation())
                     .format(processed.getFormat())
-                    .revision(processed.getRevision())
                     .build())
         .lastProcessingEvent(spec.getLastProcessingEvent())
         .lastProcessingStatus(spec.getLastProcessingStatus())

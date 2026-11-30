@@ -34,6 +34,10 @@ the query class's lock command from inside the repository's write transaction.
 
 ## Feature boundaries
 
+Keep all domain decisions and model updates in core. Persist the domain values supplied by core.
+Never call setters on core models in the storage integration, including in repositories and mappers.
+When mapping a database record to a core model, populate the model and its nested objects through their builders.
+
 Keep repository operations within the schema owned by their feature. If an
 operation appears to need to read or modify another feature's schema, ask the
 Master whether to proceed before adding that access.

@@ -39,8 +39,7 @@ public interface SpecRepository {
    * Retain uncommitted changes for recovery. A batch without staged changes may leave the current
    * snapshot in place. Commit the Git changes first, then atomically set the snapshot revision on
    * each staged Spec in DONE or UNPROCESSABLE state. A staged Spec has a null revision until commit
-   * succeeds. Keep the previous processed revision when the commit does not replace its
-   * publication.
+   * succeeds. Read processed content from the snapshot identified by the Spec revision.
    *
    * <p>Compare each existing committed item with the final candidate using SpecDiffMapper.fromStage
    * after assigning revisions. Insert the diff, link its ID from the promoted Spec and consume its
@@ -51,7 +50,7 @@ public interface SpecRepository {
    *     committed. If Git committed successfully before database promotion failed, the commit and
    *     stage records remain available for manual recovery.
    */
-  void commitSnapshot(UUID sourceId);
+  void commitSync(UUID sourceId);
 
   /**
    * Remove a source's managed files, item records and revision history. Safe to retry. The caller
@@ -83,12 +82,14 @@ public interface SpecRepository {
   /** Return a published, non-ignored item whose publication is visible. */
   Optional<Spec> published(UUID rawId);
 
-  /** Return visible, non-ignored publication history in revision order, with cursors and timestamps. */
+  /**
+   * Return visible, non-ignored publication history in revision order, with cursors and timestamps.
+   */
   Optional<List<RawSpecRevision>> getRevisions(UUID rawId);
 
   /**
-   * Compare the committed Spec fields at the two history cursors. Return base values for fields that
-   * differ at the target, including nested fields. Omit inaccessible items and revisions.
+   * Compare the committed Spec fields at the two history cursors. Return base values for fields
+   * that differ at the target, including nested fields. Omit inaccessible items and revisions.
    */
   Optional<SpecDiff> diff(UUID rawId, String base, String target);
 
