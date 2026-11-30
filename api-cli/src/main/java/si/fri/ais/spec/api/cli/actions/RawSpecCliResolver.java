@@ -65,12 +65,18 @@ public class RawSpecCliResolver {
         }
     }
 
-    RawSpecRevision revision(List<RawSpecRevision> revisions, Integer number, boolean interactive, String prompt) {
-        if (number != null) {
-            if (number < 1 || number > revisions.size()) {
-                throw new RawSpecCliException(REVISION_UNAVAILABLE);
+    String revisionCursor(List<RawSpecRevision> revisions, String selector, boolean interactive, String prompt) {
+        if (selector != null) {
+            try {
+                int number = Integer.parseInt(selector);
+                if (number >= 1 && number <= revisions.size()) {
+                    return revisions.get(number - 1).id();
+                }
+            } catch (NumberFormatException ignored) {
+                return revisions.stream().map(RawSpecRevision::id).filter(selector::equals)
+                        .findFirst().orElseThrow(() -> new RawSpecCliException(REVISION_UNAVAILABLE));
             }
-            return revisions.get(number - 1);
+            throw new RawSpecCliException(REVISION_UNAVAILABLE);
         }
         if (!interactive) {
             throw new RawSpecCliException(REVISION_REQUIRED);
@@ -79,6 +85,6 @@ public class RawSpecCliResolver {
             throw new RawSpecCliException(REVISION_UNAVAILABLE);
         }
         return selectionPrompt.select(prompt, revisions,
-                revision -> REVISION_LABEL.formatted(revisions.indexOf(revision) + 1, revision.publishedAt()));
+                revision -> REVISION_LABEL.formatted(revisions.indexOf(revision) + 1, revision.publishedAt())).id();
     }
 }

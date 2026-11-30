@@ -4,6 +4,8 @@ import jakarta.enterprise.context.Dependent;
 import picocli.CommandLine;
 import si.fri.ais.session.api.cli.SessionCliAction;
 import si.fri.ais.session.api.cli.exceptions.SessionCliException;
+import si.fri.ais.session.core.models.SessionSlot;
+import si.fri.ais.session.core.models.commands.SessionGet;
 import si.fri.ais.session.core.models.commands.SessionSet;
 import si.fri.ais.session.core.ports.outgoing.SessionService;
 
@@ -32,7 +34,7 @@ public class SessionSetCliAction implements SessionCliAction {
 
     @Override
     public void run() {
-        var slot = resolver.slot(selector != null && selector.global, selector == null ? null : selector.name);
+        var slot = targetSlot();
         var userId = user == null && workspace != null ? null : resolver.userId(user, true);
         var workspaceName = workspace == null && user == null ? resolver.promptWorkspaceName() : workspace;
         sessions.set(SessionSet.builder().slot(slot).userId(userId)
@@ -40,7 +42,19 @@ public class SessionSetCliAction implements SessionCliAction {
         spec.commandLine().getOut().printf("Updated %s.%n", SessionCliPrinter.label(slot));
     }
 
+    private SessionSlot targetSlot() {
+        if (selector != null) {
+            return resolver.slot(selector.global, selector.name);
+        }
+        return sessions.get(SessionGet.builder().slot(resolver.slot(false, null)).build())
+                .orElseThrow(() -> new SessionCliException(SessionCliException.Code.SESSION_INACTIVE))
+                .getEffectiveSession().getSlot();
+    }
+
     static class Selector {
+        @CommandLine.Option(names = {"-l", "--local"}, required = true, description = "Select the terminal's own session")
+        boolean local;
+
         @CommandLine.Option(names = {"-g", "--global"}, required = true, description = "Select the global session")
         boolean global;
 

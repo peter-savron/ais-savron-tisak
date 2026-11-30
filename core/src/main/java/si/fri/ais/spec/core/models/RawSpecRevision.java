@@ -9,7 +9,7 @@ import java.time.Instant;
 /**
  * A published version of a Spec.
  *
- * @param id opaque revision identifier accepted by the diff operation for this Spec
+ * @param id opaque history cursor containing the Git commit ID, accepted by diff for this Spec
  * @param publishedAt time when this version was published
  */
 @Builder

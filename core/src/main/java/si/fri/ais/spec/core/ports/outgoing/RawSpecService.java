@@ -27,9 +27,9 @@ public interface RawSpecService {
     /** Return normalized text for a visible publication in the authorized workspace. */
     /** Open normalized UTF-8 content for an authorized publication. The caller closes the stream. */
     Optional<InputStream> content(@Valid @NotNull WorkspaceContext context, @NotNull UUID rawId);
-    /** Return visible publication history in revision order, with IDs usable for diff and publication timestamps. */
+    /** Return visible publication history in revision order, with cursors usable for diff and publication timestamps. */
     Optional<List<RawSpecRevision>> getRevisions(@Valid @NotNull WorkspaceContext context, @NotNull UUID rawId);
-    /** Return the base values of Spec fields that changed between the selected revisions. */
+    /** Return the base values of Spec fields that changed between revisions selected by history cursor. */
     Optional<SpecDiff> diff(@Valid @NotNull WorkspaceContext context, @NotNull UUID rawId,
                             @NotBlank String base, @NotBlank String target);
 }

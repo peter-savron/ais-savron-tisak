@@ -26,7 +26,7 @@ public class RawSpecCliVisualization {
     private static final String IGNORED = "Ignored";
     private static final String DELETED = "Deleted";
     private static final String CONTENT = "Published text:";
-    private static final String REVISION = "%d  %s%n";
+    private static final String REVISION = "%d  %s  %s%n";
 
     public void summary(PrintWriter out, Spec spec) {
         field(out, LOCATOR, spec.getRemote().getExternalId());
@@ -50,7 +50,8 @@ public class RawSpecCliVisualization {
 
     public void history(PrintWriter out, List<RawSpecRevision> revisions) {
         for (int index = 0; index < revisions.size(); index++) {
-            out.printf(REVISION, index + 1, revisions.get(index).publishedAt());
+            RawSpecRevision revision = revisions.get(index);
+            out.printf(REVISION, index + 1, revision.publishedAt(), revision.id());
         }
     }
 

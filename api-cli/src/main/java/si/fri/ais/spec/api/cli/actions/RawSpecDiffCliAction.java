@@ -44,11 +44,11 @@ public class RawSpecDiffCliAction implements RawSpecCliAction {
     @CommandLine.Option(names = "--locator", description = "Source-scoped publication locator")
     private String locator;
 
-    @CommandLine.Option(names = "--base", description = "Base revision number from history")
-    private Integer base;
+    @CommandLine.Option(names = "--base", description = "Base revision cursor or number from history")
+    private String base;
 
-    @CommandLine.Option(names = "--target", description = "Target revision number from history")
-    private Integer target;
+    @CommandLine.Option(names = "--target", description = "Target revision cursor or number from history")
+    private String target;
 
     public RawSpecDiffCliAction(RawSpecCliResolver resolver, RawSpecService rawSpecService,
                                RawSpecCliVisualization visualization) {
@@ -64,12 +64,13 @@ public class RawSpecDiffCliAction implements RawSpecCliAction {
         Spec spec = resolver.publication(specSourceContext, locator, interactive);
         WorkspaceContext workspaceContext = new WorkspaceContext(specSourceContext.userId(), specSourceContext.workspaceId());
         List<RawSpecRevision> revisions = resolver.revisions(workspaceContext, spec);
-        RawSpecRevision baseRevision = resolver.revision(revisions, base, interactive, SELECT_BASE);
-        RawSpecRevision targetRevision = resolver.revision(revisions, target, interactive, SELECT_TARGET);
-        SpecDiff specDiff = rawSpecService.diff(workspaceContext, spec.getId(), baseRevision.id(), targetRevision.id())
+        String baseCursor = resolver.revisionCursor(revisions, base, interactive, SELECT_BASE);
+        String targetCursor = resolver.revisionCursor(revisions, target, interactive, SELECT_TARGET);
+        SpecDiff specDiff = rawSpecService.diff(workspaceContext, spec.getId(), baseCursor, targetCursor)
                 .orElseThrow(() -> new RawSpecCliException(REVISION_UNAVAILABLE));
         PrintWriter out = commandSpec.commandLine().getOut();
         visualization.freshness(out, spec);
+        // TODO: Display changed metadata with base and target values and a text diff of the normalized content.
         visualization.diff(out, specDiff);
     }
 }

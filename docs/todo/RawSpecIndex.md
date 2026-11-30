@@ -78,6 +78,14 @@ Each workspace’s RawSpecIndex changelog is the authoritative configuration. Ea
 
 Persist each chunk node before requesting its vector. Resolve both interfaces from the configuration revision for the generation being built or queried. A lexical-only workspace still uses its configured chunker.
 
+## Background processing after publication
+
+Synchronization converts source content to text and publishes the committed revision. Persist pending index work in the [ArcadeDB publication transaction](../integrations/arcadedb/RawSpecIndex.md) for changes that affect indexed content or visibility. Work identifies the workspace, Spec, publication revision and target generation. The worker reads normalized text from the recorded Git commit and path. Visibility removals enqueue index cleanup.
+
+A single worker in the running application takes the oldest eligible job and limits embedding concurrency independently of sync. Persist job progress so unfinished work can resume after restart. A command-mode invocation can exit with jobs pending. An explicit drain command can process them later when there is no long-lived application process.
+
+Retry transient failures with backoff so other eligible work can proceed. Write results idempotently and check the current publication, visibility and target generation before applying them. Acknowledge work after its results are durable or the job is confirmed obsolete.
+
 ## Embedding failures and repair
 
 A failed embedding leaves the RawSpec and its chunk nodes available to lexical search. Mark the affected chunk’s vector entry NEEDS_REVIEW in its workspace generation, retain the reason, and mark that generation STALE. Expose the workspace’s active vector index as STALE whenever its active generation is affected. A candidate failure blocks cutover and leaves a healthy active generation serving. Successful siblings remain searchable; semantic and hybrid results report degraded vector coverage while the active index is stale.

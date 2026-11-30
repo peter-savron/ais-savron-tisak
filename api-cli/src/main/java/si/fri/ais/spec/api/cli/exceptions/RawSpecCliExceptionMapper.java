@@ -21,7 +21,7 @@ public class RawSpecCliExceptionMapper implements CliExceptionMapper {
             case PUBLICATION_UNAVAILABLE -> "Publication unavailable. Run spec-raw list to check the source and locator.";
             case NO_PUBLICATIONS -> "The selected source has no active publications.";
             case CONTENT_UNAVAILABLE -> "Published text is unavailable for the selected item.";
-            case REVISION_REQUIRED -> "Supply --base and --target using revision numbers from spec-raw history.";
+            case REVISION_REQUIRED -> "Supply --base and --target using revision cursors or numbers from spec-raw history.";
             case REVISION_UNAVAILABLE -> "Revision unavailable. Run spec-raw history and choose from the listed revisions.";
             case HISTORY_READ_FAILED -> "Could not read publication history. Check the application log.";
             case CONTENT_READ_FAILED -> "Could not read the published text. Check the application log.";

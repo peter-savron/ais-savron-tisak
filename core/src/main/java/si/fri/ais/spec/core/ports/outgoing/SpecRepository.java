@@ -83,11 +83,11 @@ public interface SpecRepository {
   /** Return a published, non-ignored item whose publication is visible. */
   Optional<Spec> published(UUID rawId);
 
-  /** Return visible, non-ignored publication history in revision order, with IDs and timestamps. */
+  /** Return visible, non-ignored publication history in revision order, with cursors and timestamps. */
   Optional<List<RawSpecRevision>> getRevisions(UUID rawId);
 
   /**
-   * Compare the committed Spec fields at the two revision IDs. Return base values for fields that
+   * Compare the committed Spec fields at the two history cursors. Return base values for fields that
    * differ at the target, including nested fields. Omit inaccessible items and revisions.
    */
   Optional<SpecDiff> diff(UUID rawId, String base, String target);

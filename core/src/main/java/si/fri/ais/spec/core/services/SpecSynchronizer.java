@@ -336,7 +336,9 @@ class SpecSynchronizer {
       Boolean wasDeleted = spec.getDeleted();
 
       if (!Boolean.TRUE.equals(spec.getDeleted()) && newContentHash.equals(oldContentHash)) {
-        spec.setLastProcessingEvent(SpecProcessingEvent.NO_CHANGE);
+        if (spec.getLastProcessingEvent() != SpecProcessingEvent.MOVED) {
+          spec.setLastProcessingEvent(SpecProcessingEvent.NO_CHANGE);
+        }
         spec.setLastProcessingStatus(Spec.ProcessingStatus.DONE);
         specs.stage(spec);
         return SpecSyncResult.Change.Outcome.SUCCESS;

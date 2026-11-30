@@ -100,12 +100,12 @@ public class SpecProviderLocalFilesImpl implements SpecProvider {
           }
           String externalId = root.relativize(path).toString();
           visited.add(externalId);
-          unvisited.remove(externalId);
+          boolean previouslyIndexed = unvisited.remove(externalId);
           Instant updatedAt = attributes.lastModifiedTime().toInstant();
-          if (updatedAt.isAfter(lastUpdate)) {
+          if (!previouslyIndexed || updatedAt.isAfter(lastUpdate)) {
             changes.add(
                 SpecSyncEvent.Change.builder()
-                    .event(SpecProcessingEvent.UPDATED)
+                    .event(previouslyIndexed ? SpecProcessingEvent.UPDATED : SpecProcessingEvent.NEW)
                     .externalId(externalId)
                     .updatedAt(updatedAt)
                     .build());
@@ -115,7 +115,10 @@ public class SpecProviderLocalFilesImpl implements SpecProvider {
       changes.sort(
           Comparator.comparing(SpecSyncEvent.Change::updatedAt)
               .thenComparing(SpecSyncEvent.Change::externalId));
-      Instant nextUpdate = changes.isEmpty() ? lastUpdate : changes.getLast().updatedAt();
+      Instant nextUpdate =
+          changes.isEmpty() || !changes.getLast().updatedAt().isAfter(lastUpdate)
+              ? lastUpdate
+              : changes.getLast().updatedAt();
       for (String externalId : unvisited.stream().sorted().toList()) {
         changes.add(
             SpecSyncEvent.Change.builder()
@@ -209,11 +212,6 @@ public class SpecProviderLocalFilesImpl implements SpecProvider {
       if (!attributes.isRegularFile() || !path.equals(path.toRealPath())) {
         throw readFailure(SpecSourceReadException.Code.EXCLUDED, externalId, null);
       }
-      if (cursor != null
-          && !attributes.lastModifiedTime().toInstant().isAfter(Instant.parse(cursor))) {
-        // NOTE: this means last updated is before cursor - this should be an unreachable state
-        throw readFailure(SpecSourceReadException.Code.VERSION_CHANGED, externalId, null);
-      }
       return new ResettablePermFile(path);
     } catch (NoSuchFileException failure) {
       throw readFailure(SpecSourceReadException.Code.MISSING, externalId, failure);
@@ -221,7 +219,7 @@ public class SpecProviderLocalFilesImpl implements SpecProvider {
       throw readFailure(SpecSourceReadException.Code.ACCESS_DENIED, externalId, failure);
     } catch (InvalidPathException failure) {
       throw readFailure(SpecSourceReadException.Code.EXCLUDED, externalId, failure);
-    } catch (IOException | DateTimeParseException failure) {
+    } catch (IOException failure) {
       throw readFailure(SpecSourceReadException.Code.READ_FAILED, externalId, failure);
     }
   }
