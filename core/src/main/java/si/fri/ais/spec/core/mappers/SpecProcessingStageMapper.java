@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.services;
+package si.fri.ais.spec.core.mappers;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import si.fri.ais.spec.core.models.Spec;

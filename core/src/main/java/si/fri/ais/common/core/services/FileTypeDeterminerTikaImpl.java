@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.services;
+package si.fri.ais.common.core.services;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import java.io.IOException;
@@ -7,7 +7,7 @@ import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.mime.MimeTypes;
 import org.apache.tika.parser.ParseContext;
-import si.fri.ais.spec.core.ports.outgoing.FileProcessor;
+import si.fri.ais.common.core.ports.outgoing.FileProcessor;
 
 @ApplicationScoped
 public class FileTypeDeterminerTikaImpl implements FileProcessor.FileTypeDeterminer {

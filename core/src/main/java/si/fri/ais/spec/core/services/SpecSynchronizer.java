@@ -14,13 +14,17 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.jbosslog.JBossLog;
+import si.fri.ais.common.core.ports.outgoing.FileProcessor;
 import si.fri.ais.common.core.utils.files.ResettableFile;
 import si.fri.ais.common.core.utils.files.ResettableTempFile;
 import si.fri.ais.spec.core.exceptions.DocumentProcessingException;
 import si.fri.ais.spec.core.exceptions.SpecSourceReadException;
+import si.fri.ais.spec.core.mappers.SpecProcessingStageMapper;
+import si.fri.ais.spec.core.mappers.SpecSyncResultMapper;
 import si.fri.ais.spec.core.models.*;
 import si.fri.ais.spec.core.models.SpecSyncResult;
-import si.fri.ais.spec.core.ports.outgoing.*;
+import si.fri.ais.spec.core.ports.incoming.SpecProvider;
+import si.fri.ais.spec.core.ports.incoming.SpecRepository;
 
 // TODO some error handling is misssing
 @JBossLog

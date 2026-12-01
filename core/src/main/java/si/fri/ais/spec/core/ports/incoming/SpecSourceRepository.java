@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.ports.outgoing;
+package si.fri.ais.spec.core.ports.incoming;
 
 import java.util.List;
 import java.util.Optional;

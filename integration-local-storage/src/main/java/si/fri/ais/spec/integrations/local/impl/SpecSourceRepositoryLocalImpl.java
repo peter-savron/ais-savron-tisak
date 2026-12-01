@@ -32,7 +32,7 @@ import si.fri.ais.spec.core.exceptions.SpecSourceBusyException;
 import si.fri.ais.spec.core.exceptions.SpecSourceException;
 import si.fri.ais.spec.core.exceptions.SpecSourceNameConflictException;
 import si.fri.ais.spec.core.models.SpecSource;
-import si.fri.ais.spec.core.ports.outgoing.SpecSourceRepository;
+import si.fri.ais.spec.core.ports.incoming.SpecSourceRepository;
 
 @JBossLog
 @ApplicationScoped

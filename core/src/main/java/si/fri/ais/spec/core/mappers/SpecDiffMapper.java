@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.services;
+package si.fri.ais.spec.core.mappers;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.Objects;
@@ -18,8 +18,10 @@ public class SpecDiffMapper {
         .sourceId(old(committed.getSourceId(), target.getSourceId()))
         .remote(diffRemote(committed.getRemote(), target.getRemote()))
         .processed(diffProcessed(committed.getProcessed(), target.getProcessed()))
-        .lastProcessingEvent(old(committed.getLastProcessingEvent(), target.getLastProcessingEvent()))
-        .lastProcessingStatus(old(committed.getLastProcessingStatus(), target.getLastProcessingStatus()))
+        .lastProcessingEvent(
+            old(committed.getLastProcessingEvent(), target.getLastProcessingEvent()))
+        .lastProcessingStatus(
+            old(committed.getLastProcessingStatus(), target.getLastProcessingStatus()))
         .revision(old(committed.getRevision(), target.getRevision()))
         .ignored(old(committed.isIgnored(), target.isIgnored()))
         .deleted(old(committed.isDeleted(), target.isDeleted()))

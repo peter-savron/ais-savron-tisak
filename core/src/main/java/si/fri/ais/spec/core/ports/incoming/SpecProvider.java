@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.ports.outgoing;
+package si.fri.ais.spec.core.ports.incoming;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -42,8 +42,8 @@ public interface SpecProvider {
    * from the selection.
    *
    * @param source authorized source configuration
-   * @param cursor last accepted input for replay, the issued cursor for advancement, or null
-   *     for initial discovery
+   * @param cursor last accepted input for replay, the issued cursor for advancement, or null for
+   *     initial discovery
    * @return a batch for the supplied source, with an empty final batch when there are no changes
    * @throws SpecSourceException with code DISCOVERY_FAILED when discovery cannot be completed
    */
@@ -53,8 +53,8 @@ public interface SpecProvider {
 
   /**
    * Opens a stable handle to the latest available item. The discovery cursor is advisory and
-   * repeated reads may return different versions. Core treats absence or a retrieval failure
-   * as unavailable.
+   * repeated reads may return different versions. Core treats absence or a retrieval failure as
+   * unavailable.
    *
    * @param source authorized source configuration
    * @param externalId source-scoped key used to retrieve the file

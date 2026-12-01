@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.services;
+package si.fri.ais.common.core.services;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
@@ -9,8 +9,8 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.jbosslog.JBossLog;
+import si.fri.ais.common.core.ports.outgoing.FileProcessor;
 import si.fri.ais.spec.core.exceptions.DocumentProcessingException;
-import si.fri.ais.spec.core.ports.outgoing.FileProcessor;
 
 @ApplicationScoped
 @RequiredArgsConstructor

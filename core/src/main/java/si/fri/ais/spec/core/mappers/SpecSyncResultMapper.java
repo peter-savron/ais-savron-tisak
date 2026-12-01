@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.services;
+package si.fri.ais.spec.core.mappers;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.List;
@@ -8,8 +8,8 @@ import si.fri.ais.spec.core.models.SpecSource;
 import si.fri.ais.spec.core.models.SpecSyncResult;
 
 @ApplicationScoped
-class SpecSyncResultMapper {
-  SpecSyncResult.Change change(Spec spec, SpecSyncResult.Change.Outcome outcome) {
+public class SpecSyncResultMapper {
+  public SpecSyncResult.Change change(Spec spec, SpecSyncResult.Change.Outcome outcome) {
     Spec.Remote remote = spec.getRemote();
     return SpecSyncResult.Change.builder()
         .event(spec.getLastProcessingEvent())
@@ -20,11 +20,11 @@ class SpecSyncResultMapper {
         .build();
   }
 
-  SpecSyncResult result(SpecSource source, List<SpecSyncResult.Change> changes) {
+  public SpecSyncResult result(SpecSource source, List<SpecSyncResult.Change> changes) {
     return result(source, changes, outcome(changes));
   }
 
-  SpecSyncResult result(
+  public SpecSyncResult result(
       SpecSource source, List<SpecSyncResult.Change> changes, SpecSyncResult.Outcome outcome) {
     return SpecSyncResult.builder()
         .specSourceId(source.getId())
@@ -37,7 +37,8 @@ class SpecSyncResultMapper {
 
   private SpecSyncResult.Outcome outcome(List<SpecSyncResult.Change> changes) {
     long errors =
-        changes.stream().filter(change -> change.outcome() == SpecSyncResult.Change.Outcome.ERROR)
+        changes.stream()
+            .filter(change -> change.outcome() == SpecSyncResult.Change.Outcome.ERROR)
             .count();
     if (errors > 0) {
       if (errors == changes.size()) {

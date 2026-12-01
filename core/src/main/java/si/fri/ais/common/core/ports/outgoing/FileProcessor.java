@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.ports.outgoing;
+package si.fri.ais.common.core.ports.outgoing;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

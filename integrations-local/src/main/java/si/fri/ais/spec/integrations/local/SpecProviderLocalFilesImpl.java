@@ -43,7 +43,7 @@ import si.fri.ais.spec.core.exceptions.SpecSourceValidationException;
 import si.fri.ais.spec.core.models.SpecProcessingEvent;
 import si.fri.ais.spec.core.models.SpecSource;
 import si.fri.ais.spec.core.models.SpecSyncEvent;
-import si.fri.ais.spec.core.ports.outgoing.SpecProvider;
+import si.fri.ais.spec.core.ports.incoming.SpecProvider;
 
 @ApplicationScoped
 @Named("LOCAL_FILES")

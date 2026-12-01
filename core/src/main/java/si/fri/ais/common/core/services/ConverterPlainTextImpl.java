@@ -1,4 +1,4 @@
-package si.fri.ais.spec.core.services;
+package si.fri.ais.common.core.services;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import java.io.IOException;
@@ -7,7 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.mime.MediaTypeRegistry;
-import si.fri.ais.spec.core.ports.outgoing.FileProcessor;
+import si.fri.ais.common.core.ports.outgoing.FileProcessor;
 
 @ApplicationScoped
 public class ConverterPlainTextImpl implements FileProcessor.Converter {
@@ -28,7 +28,8 @@ public class ConverterPlainTextImpl implements FileProcessor.Converter {
   }
 
   @Override
-  public String convert(Path file, String inputMimeType, OutputStream destination) throws IOException {
+  public String convert(Path file, String inputMimeType, OutputStream destination)
+      throws IOException {
     Files.copy(file, destination);
     return inputMimeType;
   }
