@@ -74,7 +74,9 @@ Core resolves the source through the acting user's workspace and calls the sourc
 
 ## Sync
 
-Sync refuses to start discovery when any stage already exists for the source and reports `UNCOMMITTED_WORK`. Discovery starts with a null cursor. The service processes each batch and, on a successful result, stores that batch's `cursor` in `lastSyncCursor` and passes that same value to the next discovery call. The model has a separate `nextCursor`, which the current service does not use. A failure stops subsequent discovery. Batches that completed earlier are independent of a later discovery error.
+Sync refuses to start discovery when any stage already exists for the source and reports `UNCOMMITTED_WORK`. Initial discovery starts with a null cursor. A failed batch can be discovered again with its original input cursor under the [provider replay contract](Spec.md#specprovider). After successful batch processing, store the batch's `cursor` in `lastSyncCursor`. Use `nextCursor` for the next batch when `hasNext` is true. After the final batch, use its `cursor` to begin the next sync. A failure stops subsequent discovery. Batches that completed earlier are independent of a later discovery error.
+
+The current service starts each sync with null and passes the returned batch's `cursor` to continuation calls. The cursor contract above describes the required behavior.
 
 For each batch, core loads a compact [identifier index](Spec.md#specidentifiers) and resolves item candidates using the [reconciliation rules](Spec.md#synchronizing-specs). Content is read and converted one item at a time. Core passes a stable input path and a temporary output stream to the [DocumentProcessor](DocumentProcessor.md). Processing outcomes are collected per item. The result mapper reports `FAILURE` when all reported changes are errors, `PARTIAL_FAILURE` for mixed outcomes with errors, and `SUCCESS_UNRESOLVED` for conversion failures without errors. Other outcomes aggregate to `SUCCESS`. Commit checks can turn an otherwise successful result into a failure.
 

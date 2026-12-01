@@ -120,7 +120,7 @@ public class SpecSourceServiceImpl implements SpecSourceService {
         break;
       }
 
-      cursor = batch.cursor();
+      cursor = batch.hasNext() ? batch.nextCursor() : batch.cursor();
       source.setLastSyncCursor(cursor);
       sources.update(source);
     } while (batch.hasNext());

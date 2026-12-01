@@ -36,13 +36,14 @@ public interface SpecProvider {
   void validate(@NotNull SpecSource source);
 
   /**
-   * Returns one batch of changes for the current selection. Successive batches must describe the
-   * same discovery scan. When another batch follows, set {@code hasNext} and return a continuation
-   * cursor that has not been used in this scan. Report deletions only when the scan confirms
-   * absence.
+   * Returns one batch of changes for the current selection. Repeating the last successful input
+   * replays the same batch. Advance using the continuation cursor when another batch follows, or
+   * the returned batch cursor after the final batch. Report deletions only on confirmed removal
+   * from the selection.
    *
    * @param source authorized source configuration
-   * @param cursor the opaque cursor returned by the previous batch, or null to start a scan
+   * @param cursor last accepted input for replay, the issued cursor for advancement, or null
+   *     for initial discovery
    * @return a batch for the supplied source, with an empty final batch when there are no changes
    * @throws SpecSourceException with code DISCOVERY_FAILED when discovery cannot be completed
    */
@@ -51,14 +52,13 @@ public interface SpecProvider {
   SpecSyncEvent discover(@NotNull SpecSource source, String cursor);
 
   /**
-   * Reads the item using the cursor supplied to discovery. A null cursor allows a read without a
-   * cursor check, including when retrying an item without discovery. Return null when the item is
-   * absent or throw a reason-coded exception for retrieval failures. Core treats either as
-   * unavailable.
+   * Opens a stable handle to the latest available item. The discovery cursor is advisory and
+   * repeated reads may return different versions. Core treats absence or a retrieval failure
+   * as unavailable.
    *
    * @param source authorized source configuration
    * @param externalId source-scoped key used to retrieve the file
-   * @param cursor the discovery input cursor, or null for an unconditional read
+   * @param cursor optional discovery context
    * @return a result the caller must close after use, or null when the item is absent
    * @throws SpecSourceReadException if retrieval fails, with the reason code and underlying cause
    *     when available

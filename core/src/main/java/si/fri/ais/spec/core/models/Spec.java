@@ -42,6 +42,12 @@ public class Spec {
   /** True when the repository read this snapshot while the source was syncing. */
   private boolean potentiallyStale;
 
+  /** Whether committed change was queued to be processed to be embedded. */
+  @Builder.Default private Boolean vectorProcessingQueued = false;
+
+  /** Whether ordinary application queries should hide this item's publication. */
+  @Builder.Default private Boolean vectorProcessingDone = false;
+
   /** Whether ordinary application queries should hide this item's publication. */
   @Builder.Default private Boolean ignored = false;
 
@@ -112,5 +118,4 @@ public class Spec {
     /** MIME type of the normalized output. */
     private String format;
   }
-
 }

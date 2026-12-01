@@ -89,6 +89,10 @@ public class SpecVertexMapper {
             (String) fields.get(SpecArcadeDbValues.LAST_PROCESSING_STATUS)))
         .ignored(Boolean.TRUE.equals(fields.get(SpecArcadeDbValues.IGNORED)))
         .deleted(Boolean.TRUE.equals(fields.get(SpecArcadeDbValues.DELETED)))
+        .vectorProcessingQueued(
+            Boolean.TRUE.equals(fields.get(SpecArcadeDbValues.VECTOR_PROCESSING_QUEUED)))
+        .vectorProcessingDone(
+            Boolean.TRUE.equals(fields.get(SpecArcadeDbValues.VECTOR_PROCESSING_DONE)))
         .remote(readRemote((Map<?, ?>) fields.get(SpecArcadeDbValues.REMOTE)))
         .processed(readProcessed((Map<?, ?>) fields.get(SpecArcadeDbValues.PROCESSED)));
   }
@@ -132,7 +136,11 @@ public class SpecVertexMapper {
     document
         .set(SpecArcadeDbValues.EXTERNAL_ID, spec.getRemote().getExternalId())
         .set(SpecArcadeDbValues.IGNORED, spec.isIgnored())
-        .set(SpecArcadeDbValues.DELETED, spec.isDeleted());
+        .set(SpecArcadeDbValues.DELETED, spec.isDeleted())
+        .set(SpecArcadeDbValues.VECTOR_PROCESSING_QUEUED,
+            Boolean.TRUE.equals(spec.getVectorProcessingQueued()))
+        .set(SpecArcadeDbValues.VECTOR_PROCESSING_DONE,
+            Boolean.TRUE.equals(spec.getVectorProcessingDone()));
   }
 
   /** Writes shared metadata and preserves explicit null composite values. */

@@ -12,8 +12,9 @@ import lombok.Builder;
  * A batch of upstream item changes from a source discovery scan.
  *
  * @param specSourceId the source being scanned
- * @param cursor the opaque token to pass back to the provider when another batch follows
+ * @param cursor the opaque batch token, used to advance after a final batch
  * @param hasNext whether another batch follows
+ * @param nextCursor the continuation token when another batch follows
  * @param changes the upstream changes in this batch
  */
 @Builder

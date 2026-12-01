@@ -27,6 +27,8 @@ public final class SpecArcadeDbValues {
   public static final String LAST_DIFF_ID = "lastDiffId";
   public static final String IGNORED = "ignored";
   public static final String DELETED = "deleted";
+  public static final String VECTOR_PROCESSING_QUEUED = "vectorProcessingQueued";
+  public static final String VECTOR_PROCESSING_DONE = "vectorProcessingDone";
 
   public static final List<ArcadeDbChangelog> SPEC_CHANGELOGS =
       List.of(
@@ -61,6 +63,22 @@ public final class SpecArcadeDbValues {
                 schema.getOrCreateEdgeType(LATEST_DIFF_EDGE);
                 schema.getOrCreateEdgeType(PREVIOUS_DIFF_EDGE);
                 schema.getType(DIFF_TYPE).getOrCreateProperty(PREVIOUS_SNAPSHOT, Type.MAP);
+              },
+              false),
+          new ArcadeDbChangelog(
+              "Specs",
+              new ArcadeDbVersion(1, 2, 0, null),
+              "add-spec-vector-processing-flags",
+              "Adds vector processing flags to Spec snapshots",
+              database -> {
+                Schema schema = database.getSchema();
+                for (String type : List.of(SPEC_TYPE, STAGE_TYPE)) {
+                  DocumentType snapshot = schema.getType(type);
+                  snapshot.getOrCreateProperty(VECTOR_PROCESSING_QUEUED, Type.BOOLEAN)
+                      .setDefaultValue(false);
+                  snapshot.getOrCreateProperty(VECTOR_PROCESSING_DONE, Type.BOOLEAN)
+                      .setDefaultValue(false);
+                }
               },
               false));
 
